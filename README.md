@@ -1,0 +1,30 @@
+# Honk Hop Racers
+
+A silly low-poly 3-lane kart racer for phones, made in Godot 4.7.
+
+**Play it:** https://ilikeyello.github.io/honk-hop/
+
+On iPhone, open the link in Safari, tap Share, then "Add to Home Screen" to play full screen.
+
+## Controls
+
+| Move | Phone | Keyboard |
+|---|---|---|
+| Change lane | Swipe left / right | A / D |
+| Jump, or boost at the top of a ramp | Swipe up | W |
+| Duck, or slam while in the air | Swipe down | S |
+| Use power-up | Double tap | E |
+
+## Open the project
+
+Open `project.godot` in Godot 4.7 and press Play. The main scene is `scenes/main.tscn`.
+
+- `scripts/`: the game. `race_sim.gd` holds all the race rules, and `game.gd` shows them on screen.
+- `art/`: models, icons and colors
+- `audio/`: sounds
+- `tools/`: scripts that make the models (Blender) and sounds
+
+## Branches
+
+- `main`: the project
+- `gh-pages`: the web version that the play link shows

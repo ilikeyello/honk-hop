@@ -1,0 +1,180 @@
+class_name CourseLayout
+## Builds a sprint course from hand-made pieces: easy at the start, hard at the
+## end. The same seed always gives the same course (share the seed online).
+
+const K := TrackFeature.Kind
+const FIRST_ROW := 60.0
+const LAST_ROW := 45.0       ## Free road before the finish line.
+const ROOF := 2.9            ## On top of a bus.
+const GO := 1                ## Drives along with you.
+const COME := -1             ## Drives towards you!
+
+## [ends at this part of the race, metres between pieces]
+const STAGES: Array = [[0.25, 40.0], [0.6, 33.0], [1.0, 28.0]]
+
+## A piece is a list of [lane, kind, metres from its start, height it stands on,
+## GO or COME]. The last three can be left out. Pieces get mirrored at random.
+## Always leave a way through on the ground!
+const EASY: Array = [
+	[[0, K.CONES]],
+	[[0, K.BARRICADE]],
+	[[-1, K.CONES], [1, K.CONES]],
+	[[0, K.CLOSED]],
+	[[0, K.PIPE], [1, K.CONES]],
+	[[-1, K.OIL], [0, K.BARRICADE]],
+	[[-1, K.SIGN], [0, K.SIGN]],
+	[[0, K.CAR, 2.2]],
+	[[0, K.BOXES], [1, K.OIL]],
+	[[-1, K.BARRICADE], [0, K.BARRICADE], [1, K.BARRICADE]],
+	[[-1, K.CAR, 2.2], [1, K.DUMPSTER]],
+]
+const MEDIUM: Array = [
+	[[-1, K.SIGN], [0, K.SIGN], [1, K.SIGN]],
+	[[-1, K.BARRICADE], [0, K.CONES], [1, K.BARRICADE]],
+	[[-1, K.CLOSED], [0, K.CLOSED]],
+	[[-1, K.DUMPSTER], [0, K.PIPE], [1, K.DUMPSTER]],
+	[[-1, K.PIPE], [0, K.PIPE], [1, K.PIPE]],
+	[[-1, K.CAR, 2.2], [0, K.SIGN, 2.2], [1, K.CAR, 2.2]],
+	[[0, K.BOLLARDS], [1, K.CONES]],
+	[[-1, K.BARREL], [0, K.CLOSED]],
+	[[-1, K.BOOM], [0, K.BOOM], [1, K.CLOSED]],
+	[[-1, K.BOXES], [0, K.BOXES], [1, K.BOXES]],
+	[[-1, K.BUS, 6.0], [0, K.BARRICADE, 6.0], [1, K.CAR, 2.2]],
+	[[-1, K.CLOSED], [0, K.PAD], [1, K.DUMPSTER]],
+	[[-1, K.CAR, 2.2], [0, K.CAR, 2.2], [1, K.CAR, 2.2]],
+]
+const HARD: Array = [
+	[[-1, K.CLOSED], [0, K.SIGN], [1, K.CLOSED]],
+	[[-1, K.SIGN], [0, K.BARRICADE], [1, K.DUMPSTER]],
+	[[-1, K.BOLLARDS], [0, K.BOLLARDS], [1, K.BARRICADE]],
+	[[-1, K.BARREL], [0, K.BARREL], [1, K.BARREL]],
+	[[-1, K.BOOM], [0, K.BOOM], [1, K.BOOM]],
+	[[-1, K.BUS, 6.0], [0, K.PIPE, 6.0], [1, K.BUS, 6.0]],
+	[[-1, K.SIGN], [0, K.SIGN], [1, K.SIGN]],
+	[[-1, K.BARRICADE], [0, K.SIGN], [1, K.BARRICADE]],
+	[[-1, K.DUMPSTER], [0, K.BARREL], [1, K.CLOSED]],
+	[[-1, K.BOLLARDS], [0, K.SIGN], [1, K.CLOSED]],
+	[[-1, K.CLOSED], [0, K.PAD], [1, K.BOLLARDS]],
+	[[-1, K.PIPE], [0, K.DUMPSTER], [1, K.BOOM]],
+	[[-1, K.CAR, 2.2], [0, K.CAR, 2.2], [1, K.BUS, 6.0]],
+]
+## Moving traffic. One lane always stays open, with things to jump or duck.
+## GO lanes need free road ahead, COME lanes need free road before them.
+const EASY_TRAFFIC: Array = [
+	[[0, K.CAR, 16.0, 0.0, GO], [-1, K.CONES, 30.0], [1, K.BARRICADE, 56.0]],
+	[[-1, K.BUS, 20.0, 0.0, GO], [0, K.CONES, 36.0], [1, K.PIPE, 66.0]],
+	[[1, K.CAR, 72.0, 0.0, COME], [0, K.CLOSED, 34.0], [-1, K.BOXES, 62.0]],
+	[[-1, K.BUS, 20.0, 0.0, GO], [1, K.BUS, 40.0], [0, K.BARRICADE, 40.0], [0, K.CONES, 72.0]],
+]
+const TRAFFIC: Array = [
+	[[-1, K.BUS, 20.0, 0.0, GO], [-1, K.BUS, 35.0, 0.0, GO], [0, K.PIPE, 28.0], [0, K.BARRICADE, 60.0], [1, K.CLOSED, 30.0], [1, K.CAR, 64.0]],
+	[[1, K.BUS, 78.0, 0.0, COME], [0, K.CAR, 18.0, 0.0, GO], [-1, K.SIGN, 30.0], [-1, K.CONES, 60.0]],
+	[[0, K.BUS, 20.0, 0.0, GO], [0, K.CAR, 32.0, 0.0, GO], [0, K.BUS, 44.0, 0.0, GO], [-1, K.BARRICADE, 30.0], [-1, K.SIGN, 62.0], [1, K.PIPE, 44.0], [1, K.BOXES, 76.0]],
+	[[1, K.RAMP, 4.0], [1, K.BUS, 28.0], [0, K.BUS, 32.0, 0.0, GO], [0, K.BUS, 47.0, 0.0, GO], [-1, K.CONES, 24.0], [-1, K.PIPE, 54.0], [-1, K.BARRICADE, 84.0]],
+	[[-1, K.BUS, 78.0, 0.0, COME], [1, K.BUS, 22.0, 0.0, GO], [0, K.CONES, 26.0], [0, K.SIGN, 58.0]],
+]
+const HARD_TRAFFIC: Array = [
+	[[-1, K.BUS, 20.0, 0.0, GO], [1, K.CAR, 74.0, 0.0, COME], [1, K.CAR, 84.0, 0.0, COME], [0, K.SIGN, 26.0], [0, K.BARRICADE, 54.0], [0, K.PIPE, 82.0]],
+	[[0, K.BUS, 80.0, 0.0, COME], [-1, K.BUS, 22.0, 0.0, GO], [-1, K.BUS, 37.0, 0.0, GO], [1, K.CONES, 26.0], [1, K.SIGN, 54.0], [1, K.BOOM, 82.0]],
+	[[-1, K.CAR, 20.0, 0.0, GO], [0, K.BUS, 30.0, 0.0, GO], [1, K.CAR, 40.0], [1, K.PIPE, 70.0]],
+	[[-1, K.BUS, 78.0, 0.0, COME], [-1, K.BUS, 93.0, 0.0, COME], [1, K.BUS, 20.0, 0.0, GO], [0, K.BARREL, 34.0], [0, K.SIGN, 62.0], [0, K.CONES, 90.0]],
+	[[-1, K.RAMP, 4.0], [-1, K.BUS, 28.0], [0, K.BUS, 34.0, 0.0, GO], [0, K.BUS, 49.0, 0.0, GO], [1, K.SIGN, 28.0], [1, K.BARRICADE, 56.0], [1, K.PIPE, 84.0]],
+]
+## Ramps. Time it right and you fly onto the roofs, away from the traffic.
+const ROUTES: Array = [
+	# Over two parked cars.
+	[[0, K.RAMP, 4.0], [0, K.CAR, 24.0], [0, K.CAR, 30.0], [-1, K.CONES, 26.0]],
+	# Two buses, hop across to one more, then back.
+	[[-1, K.RAMP, 4.0], [-1, K.BUS, 28.0], [-1, K.BUS, 43.0], [0, K.BUS, 53.0], [-1, K.BUS, 64.0],
+		[0, K.ITEM, 56.0, ROOF], [1, K.BARRICADE, 34.0], [1, K.PIPE, 60.0]],
+	# A long bus train down the middle, traffic on both sides.
+	[[0, K.RAMP, 4.0], [0, K.BUS, 28.0], [0, K.BUS, 43.0], [0, K.BUS, 58.0],
+		[0, K.PAD, 58.0, ROOF], [-1, K.CAR, 36.0], [1, K.CAR, 50.0], [-1, K.SIGN, 60.0]],
+]
+const HARD_ROUTES: Array = [
+	# A gap between the buses: jump it!
+	[[-1, K.RAMP, 4.0], [-1, K.BUS, 28.0], [-1, K.BUS, 49.0], [0, K.BUS, 64.0],
+		[-1, K.ITEM, 51.0, ROOF], [0, K.CLOSED, 40.0], [1, K.BARRICADE, 30.0], [1, K.SIGN, 46.0], [1, K.PIPE, 62.0]],
+]
+
+
+static func make(length: float, course_seed: int) -> Array[TrackFeature]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = course_seed
+	var amount := Tuning.num("obstacles")
+	var only := Tuning.pick("only_obstacle")
+	var features: Array[TrackFeature] = []
+	var decks: Array = [[], [], [], [], [], [], [], []]
+	var sources: Array = [EASY, MEDIUM, HARD, ROUTES, ROUTES + HARD_ROUTES, EASY_TRAFFIC, TRAFFIC, TRAFFIC + HARD_TRAFFIC]
+	var moving := Tuning.on("traffic_moves")
+	var at := FIRST_ROW
+	var piece_id := 0
+	var row_id := 0
+	while at < length - LAST_ROW:
+		var stage := 0
+		while stage < 2 and at / length > STAGES[stage][0]:
+			stage += 1
+		var step: float = STAGES[stage][1]
+		var piece: Array = []
+		if piece_id % 7 == 2 or piece_id % 7 == 6:
+			if Tuning.on("items_on"):
+				piece = [[-1, K.ITEM], [0, K.ITEM], [1, K.ITEM]]
+		elif piece_id % 7 == 5 and at < length - 160.0 and only < 0:
+			piece = _draw(decks, 3 if stage < 2 else 4, sources, rng)
+			step += 12.0 # A little room to land.
+		elif (piece_id % 7 == 1 or piece_id % 7 == 4) and at < length - 170.0 and only < 0 and amount > 0.0:
+			piece = _draw(decks, 5 + stage, sources, rng)
+		elif rng.randf() < amount:
+			piece = _single_kind_piece(only as TrackFeature.Kind, rng) if only >= 0 else _draw(decks, stage, sources, rng)
+		var flip := -1 if rng.randf() < 0.5 else 1
+		var ends := 0.0
+		piece = piece.duplicate()
+		piece.sort_custom(func(a: Array, b: Array) -> bool: return _along(a) < _along(b))
+		var row_start := -INF
+		for item: Array in piece:
+			var along := _along(item)
+			var f := TrackFeature.new(features.size(), item[1], item[0] * flip, at + along, -1, item[3] if item.size() > 3 else 0.0)
+			f.piece = piece_id
+			if item.size() > 4 and moving:
+				f.drive = item[4]
+				f.starts_at = at - TrackFeature.START_AHEAD
+			else:
+				# Things close together count as one row to dodge.
+				if along > row_start + 9.0:
+					row_start = along
+					row_id += 1
+				f.row = row_id
+			features.append(f)
+			if along > 0.0:
+				ends = maxf(ends, along + f.half_length + (TrackFeature.DRIVE_DISTANCE if f.drive > 0 else 0.0))
+		at += ends + step
+		piece_id += 1
+	return features
+
+
+static func _along(item: Array) -> float:
+	return item[2] if item.size() > 2 else 0.0
+
+
+static func _draw(decks: Array, which: int, sources: Array, rng: RandomNumberGenerator) -> Array:
+	if decks[which].is_empty():
+		decks[which] = _shuffled(sources[which], rng)
+	return decks[which].pop_back()
+
+
+static func _single_kind_piece(kind: TrackFeature.Kind, rng: RandomNumberGenerator) -> Array:
+	var lanes := [-1, 0, 1]
+	if TrackFeature.SOLVES[kind] == TrackFeature.Solve.AROUND or rng.randf() < 0.5:
+		lanes.remove_at(rng.randi_range(0, 2))
+	var along: float = TrackFeature.HALF_LENGTHS[kind] if TrackFeature.ROOFS.has(kind) else 0.0
+	return lanes.map(func(lane: int) -> Array: return [lane, kind, along])
+
+
+static func _shuffled(source: Array, rng: RandomNumberGenerator) -> Array:
+	var out := source.duplicate()
+	for i in range(out.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var hold: Array = out[i]
+		out[i] = out[j]
+		out[j] = hold
+	return out

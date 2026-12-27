@@ -1,0 +1,587 @@
+class_name Game
+extends Node3D
+## Runs the start page and the race: ticks the simulation, then shows what
+## happened with karts, camera, sounds and HUD.
+
+const NAMES: Array[String] = ["You", "Noodle", "Sir Honks", "Big Beans", "Pickles", "Waffles"]
+const MAX_RACERS := 6
+const KART := preload("res://scenes/kart.tscn")
+
+var sim := RaceSim.new()
+
+var in_menu := true
+
+var _karts: Array[Kart] = []
+var _bots: Array[BotBrain] = []
+var _autopilot: BotBrain
+var _camera: ChaseCamera
+var _sfx: Sfx
+var _fx: Fx
+var _menu: Menu
+var _debug: DebugPanel
+var _flying := {} # Attack id -> model.
+var _trail: TireTrail
+var _passed := {} # Traffic that already honked at us.
+var _locked := -1
+var _beep_in := 0.0
+var _clock := 0.0
+var _coins: Coins
+var _colors: Array[Color] = []
+var _looks: Array[Dictionary] = []
+var _after_menu_race := 0.0
+var _count_shown := 4
+var _since_finish := 0.0
+
+@onready var _track: Track = $Track
+@onready var _hud: Hud = $Hud
+
+
+func _ready() -> void:
+	Tuning.load_saved()
+	SaveData.load_saved()
+	_camera = ChaseCamera.new()
+	add_child(_camera)
+	_sfx = Sfx.new()
+	add_child(_sfx)
+	_fx = Fx.new()
+	add_child(_fx)
+	_trail = TireTrail.new()
+	add_child(_trail)
+	_coins = Coins.new()
+	add_child(_coins)
+	_coins.collected.connect(_on_coin)
+	var input := PlayerInput.new()
+	add_child(input)
+	input.commanded.connect(_on_player_command)
+	_hud.play_again.connect(start_race)
+	_hud.menu_pressed.connect(open_menu)
+	_hud.pause_pressed.connect(func() -> void: _debug.open(true))
+	_menu = Menu.new()
+	add_child(_menu)
+	_menu.play_pressed.connect(start_race)
+	_menu.debug_pressed.connect(func() -> void: _debug.open(false))
+	_menu.look_changed.connect(_wear_my_look)
+	_debug = DebugPanel.new()
+	add_child(_debug)
+	_debug.give_item.connect(func(kind: int) -> void: sim.give_item(0, kind))
+	_debug.restart.connect(start_race)
+	_debug.go_menu.connect(open_menu)
+	_debug.skip_to_end.connect(_skip_to_end)
+	_debug.attack_me.connect(_attack_me)
+	sim.happened.connect(_on_happened)
+	for i in MAX_RACERS:
+		var kart: Kart = KART.instantiate()
+		$Karts.add_child(kart)
+		_karts.append(kart)
+		_colors.append(Palette.WHITE)
+		_looks.append(SaveData.my_look())
+	open_menu()
+
+
+## Start page, with bots racing behind it.
+func open_menu() -> void:
+	in_menu = true
+	_new_race()
+	sim.countdown = 0.0
+	_after_menu_race = 0.0
+
+
+func start_race() -> void:
+	in_menu = false
+	_new_race()
+
+
+func _wear_my_look() -> void:
+	_wear(0, SaveData.my_look())
+
+
+func _wear(id: int, look: Dictionary) -> void:
+	_karts[id].dress(look)
+	_colors[id] = look.Paint
+	_looks[id] = look
+
+
+func _new_race() -> void:
+	_track.build(Tuning.num("race_length"))
+	_menu.visible = in_menu
+	_menu.refresh()
+	_hud.visible = not in_menu
+	_sfx.muted = in_menu
+	var s := 7 if Tuning.on("same_track") else randi()
+	var course := CourseLayout.make(_track.length, s)
+	_track.show_course(course)
+	_coins.place(_track, course)
+	_coins.visible = not in_menu
+	var count := clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
+	sim.setup(NAMES.slice(0, count), course, _track.length, s)
+	for model: Node3D in _flying.values():
+		model.queue_free()
+	_flying.clear()
+	_passed.clear()
+	_trail.clear()
+	_locked = -1
+	_autopilot = BotBrain.new(0, 0.95, 0.3, 1.0, s)
+	_bots.clear()
+	const BOT_STYLES: Array = [[0.80, 0.45, 0.985], [0.90, 0.20, 1.0], [0.85, 0.35, 0.99], [0.76, 0.5, 0.98], [0.88, 0.3, 0.995]]
+	for i in range(1, count):
+		var style: Array = BOT_STYLES[i - 1]
+		_bots.append(BotBrain.new(i, style[0], style[1], style[2], s + i))
+	_wear_my_look()
+	var looks := SaveData.bot_looks(MAX_RACERS - 1)
+	for i in MAX_RACERS:
+		_karts[i].visible = i < count
+		if i > 0:
+			_wear(i, looks[i - 1])
+		if i < count:
+			_karts[i].reset(sim.racers[i])
+	_count_shown = 4
+	_since_finish = 0.0
+	_hud.reset(_looks)
+
+
+## Debug: puts everyone 150 m before the end, in the same order.
+func _skip_to_end() -> void:
+	if not sim.running or sim.finished_count > 0:
+		return
+	var jump := sim.length - 150.0 - sim.ranking()[0].track_distance
+	if jump > 0.0:
+		for r in sim.racers:
+			r.track_distance += jump
+			r.prev_distance += jump
+
+
+## Debug: a random attack from a random rival.
+func _attack_me() -> void:
+	if sim.running and sim.racers.size() > 1 and sim.racers[0].finish_time < 0.0:
+		sim.attack(randi_range(1, sim.racers.size() - 1), 0, [Items.Kind.GLOVE, Items.Kind.PAINT, Items.Kind.DRONE, Items.Kind.HOOK, Items.Kind.HORN].pick_random())
+
+
+func _physics_process(dt: float) -> void:
+	Engine.time_scale = 1.0 if in_menu else Tuning.num("game_speed")
+	if sim.running or not in_menu:
+		for bot in _bots:
+			bot.think(sim, dt)
+		if in_menu or Tuning.on("autopilot"):
+			_autopilot.think(sim, dt)
+	var was_running := sim.running
+	sim.step(dt)
+	if in_menu:
+		if sim.finished_count == sim.racers.size():
+			_after_menu_race += dt
+			if _after_menu_race > 2.0:
+				open_menu()
+	else:
+		_show_countdown(was_running)
+
+
+func _show_countdown(was_running: bool) -> void:
+	if was_running:
+		return
+	if sim.running:
+		_hud.go()
+		_sfx.play(&"honk")
+		for kart in _karts:
+			kart.kick(-6.0)
+			_fx.puffs(kart.global_position)
+		return
+	var n := ceili(sim.countdown / RaceSim.COUNT_STEP)
+	if n != _count_shown and n <= 3:
+		_hud.count(n)
+		_sfx.play(&"beep")
+		for kart in _karts:
+			kart.kick(5.0)
+	_count_shown = n
+
+
+func _process(dt: float) -> void:
+	var t := Engine.get_physics_interpolation_fraction()
+	for i in sim.racers.size():
+		var r := sim.racers[i]
+		var pace := (sim.speed_bonus(r) - 1.0) / maxf(Tuning.num("dodge_bonus"), 0.01)
+		_karts[i].draw_state(r, _track, t, _rival_ahead(r), pace, dt)
+		if r.grounded and r.effects & RacerState.Effect.BOOST:
+			_trail.burn(i, r.track_distance, _karts[i].global_transform)
+	_track.animate(sim.time)
+
+	_draw_attacks(t)
+	_clock += dt
+
+	var me := sim.racers[0]
+	if in_menu:
+		for i in range(1, sim.racers.size()): # Nobody blocks the view of your car.
+			var ahead := sim.racers[i].track_distance - me.track_distance
+			_karts[i].visible = ahead < -1.0 or ahead > 9.0
+		_camera.show_off(_track, lerpf(me.prev_distance, me.track_distance, t), _karts[0].lane_visual, me.height, 1.0 if _menu.in_shop() else 0.0, _clock)
+		return
+	if me.finish_time >= 0.0:
+		_since_finish += dt
+	var intro := 1.0 if sim.running else 1.0 - clampf((sim.countdown - 0.3) / (RaceSim.COUNT_STEP * 3.0), 0.0, 1.0)
+	_camera.follow(_track, lerpf(me.prev_distance, me.track_distance, t), _karts[0].lane_visual,
+			lerpf(me.prev_height, me.height, t), me.boost_time > 0.0 or me.rocket_time > 0.0, intro, _since_finish, dt)
+	_coins.update(me, _clock, dt)
+	_aim(me)
+	_warn(dt)
+	_listen_to_traffic(me)
+	var spots: Array[float] = []
+	for r in sim.racers:
+		spots.append(sim.progress(r))
+	_hud.update_race(me, spots, _colors, _coins.picked)
+	_hud.update_results(sim.ranking())
+	_hud.show_stats(_stats_text(me) if Tuning.on("show_stats") else "")
+
+
+func _stats_text(me: RacerState) -> String:
+	var order := sim.ranking()
+	return "FPS %d\nSpeed %.1f\nTo leader %.0f m\nPack spread %.0f m\nRubber band %+.1f%%\n%s" % [
+		Engine.get_frames_per_second(), me.speed,
+		order[0].track_distance - me.track_distance,
+		order[0].track_distance - order[-1].track_distance,
+		me.rubber * 100.0, RacerState.State.keys()[me.state]]
+
+
+## Metres to the car whose slipstream this racer is in.
+func _rival_ahead(r: RacerState) -> float:
+	var best := RaceSim.DRAFT_FAR
+	for o in sim.racers:
+		var gap := o.track_distance - r.track_distance
+		if o != r and o.lane_index == r.lane_index and gap > 0.0 and gap < best:
+			best = gap
+	return best
+
+
+# --- Attacks ----------------------------------------------------------------------
+
+## Draws whatever is flying: from the thrower to the target, always on time.
+func _draw_attacks(t: float) -> void:
+	var alive := {}
+	for a in sim.attacks:
+		alive[a.id] = true
+		if not _flying.has(a.id):
+			var fresh := Models.make(Items.MODELS[a.kind]) if a.kind != Items.Kind.HORN else Node3D.new()
+			add_child(fresh)
+			_flying[a.id] = fresh
+		var target := sim.racers[a.target]
+		var k := a.progress()
+		var there := lerpf(target.prev_distance, target.track_distance, t)
+		var x := (float(a.aim) if a.dodged else _karts[a.target].lane_visual) * Track.LANE_WIDTH # Dodged = flies on in the old lane.
+		var from_x := _karts[a.owner].lane_visual * Track.LANE_WIDTH
+		var height := target.height + 0.9
+		var size := 1.5
+		var model: Node3D = _flying[a.id]
+		match a.kind:
+			Items.Kind.DRONE: # Flies in high, then hangs over its victim.
+				height += lerpf(7.0, 2.2, smoothstep(0.0, 0.8, k)) + sin(_clock * 6.0) * 0.12
+				size = 1.7
+			Items.Kind.PAINT: # A big lob.
+				height += sin(k * PI) * 6.0
+		model.transform = _track.sample(lerpf(a.from, there, k), lerpf(from_x, x, smoothstep(0.0, 0.6, k)), height).scaled_local(Vector3.ONE * size)
+		match a.kind:
+			Items.Kind.GLOVE, Items.Kind.HOOK:
+				model.rotate_object_local(Vector3.BACK, _clock * 9.0)
+			Items.Kind.PAINT:
+				model.rotate_object_local(Vector3.RIGHT, _clock * 5.0)
+	for id: int in _flying.keys():
+		if not alive.has(id):
+			_flying[id].queue_free()
+			_flying.erase(id)
+
+
+## Crosshairs on everyone your power-up would go after.
+func _aim(me: RacerState) -> void:
+	_hud.lock_on.marks.clear()
+	if me.item < 0 or me.finish_time >= 0.0 or not sim.running:
+		_locked = -1
+		return
+	var targets := sim.targets_of(0, me.item)
+	for id in targets:
+		var at := _karts[id].global_position + Vector3.UP * 0.9
+		if _camera.is_position_behind(at):
+			continue
+		var mark := LockOn.Mark.new()
+		var screen := _hud.lock_on.size
+		mark.at = _camera.unproject_position(at).clamp(Vector2(60, 190), screen - Vector2(90, 220))
+		var metres := sim.racers[id].track_distance - me.track_distance
+		mark.size = clampf(620.0 / maxf(metres + 8.0, 1.0), 32.0, 64.0)
+		mark.id = id
+		_hud.lock_on.marks.append(mark)
+	var first := targets[0] if not targets.is_empty() else -1
+	if first != _locked:
+		_locked = first
+		if first >= 0:
+			_sfx.play(&"lock", 0.7)
+
+
+## The warning sign for the most urgent attack on you.
+func _warn(dt: float) -> void:
+	var worst: RaceSim.Attack = null
+	for a in sim.attacks:
+		if a.target == 0 and not a.dodged and (worst == null or a.time_left < worst.time_left):
+			worst = a
+	if worst == null or sim.racers[0].finish_time >= 0.0:
+		_hud.warning.calm()
+		return
+	_hud.warning.show_attack(worst.progress(), worst.open)
+	_beep_in -= dt
+	if _beep_in <= 0.0:
+		_beep_in = lerpf(0.34, 0.08, worst.progress())
+		_sfx.play(&"warn", 0.7, 1.35 if worst.open else 1.0)
+
+
+## Cars honk and whoosh when you squeeze past them.
+func _listen_to_traffic(me: RacerState) -> void:
+	for f in sim.near_features():
+		if f.drive == 0 or _passed.has(f.id) or absf(sim.gap_to(f, me)) > f.half_length:
+			continue
+		if absi(f.lane - me.lane_index) == 1:
+			_passed[f.id] = true
+			_sfx.play(&"wind", 0.8, 1.2 if f.drive < 0 else 0.9)
+			if f.drive < 0 or randf() < 0.4:
+				_sfx.play(&"horn_pass", 0.55, 0.8 if f.kind == TrackFeature.Kind.BUS else 1.15)
+			_camera.shake(0.22 if f.drive < 0 else 0.1)
+
+
+func _on_coin(at: Vector3) -> void:
+	SaveData.coins += 1
+	_sfx.play(&"coin", 0.7, 1.0 + minf(_coins.picked % 8, 7) * 0.05)
+	_fx.sparkle(at)
+
+
+func _on_player_command(cmd: RaceSim.Command) -> void:
+	if not in_menu and not Tuning.on("autopilot"):
+		sim.command(0, cmd)
+
+
+# --- Showing what happened --------------------------------------------------------
+
+## How loud something is, based on how far that racer is from the player.
+func _loudness(id: int) -> float:
+	if id == 0:
+		return 1.0
+	var gap := absf(sim.racers[id].track_distance - sim.racers[0].track_distance)
+	return 0.5 * clampf(1.0 - gap / 30.0, 0.0, 1.0)
+
+
+func _on_happened(event: StringName, id: int, other: int) -> void:
+	var kart := _karts[id]
+	var at := kart.global_position + Vector3.UP * 0.6
+	var loud := _loudness(id)
+	var mine := id == 0
+	if in_menu and event == &"finish":
+		return
+	match event:
+		&"lane":
+			_sfx.play(&"whoosh", loud)
+		&"jump", &"hop":
+			kart.kick(12.0 if other == 1 and event == &"jump" else 8.0)
+			_sfx.play(&"boing", loud, 1.5 if other == 1 and event == &"jump" else 1.0)
+			_fx.puffs(at, 4)
+		&"ramp":
+			kart.kick(9.0)
+			_sfx.play(&"boing", loud, 0.8)
+			if mine:
+				_sfx.play(&"perfect")
+				_sfx.play(&"boost")
+				_camera.punch(9.0)
+			_fx.boost_ring(kart.global_transform, Palette.YELLOW)
+		&"start_boost":
+			_fx.boost_ring(kart.global_transform, Palette.YELLOW)
+			kart.kick(9.0)
+			_fx.stars(at)
+			_sfx.play(&"boost", loud)
+			if mine:
+				_camera.punch(9.0)
+		&"too_soon":
+			if mine:
+				_fx.smoke(at) # The engine chokes.
+				_sfx.play(&"beep", 0.6, 0.5)
+		&"attack_start":
+			if mine:
+				Input.vibrate_handheld(40)
+		&"attack_hit":
+			_show_attack_hit(id, other)
+		&"attack_missed", &"dodged":
+			_fx.puffs(at, 5)
+			if event == &"dodged":
+				_fx.sparkle(at + Vector3.UP)
+			if mine and event == &"dodged":
+				_hud.warning.dodged()
+				_sfx.play(&"perfect")
+				_camera.punch(5.0)
+			elif other == 0:
+				_mark_result(id, false)
+		&"no_target":
+			if mine:
+				_hud.refuse_item()
+				_sfx.play(&"beep", 0.5, 0.6)
+		&"stomp": # Landed on an obstacle: boing, never a crash.
+			kart.kick(11.0)
+			_track.bounce(other)
+			_fx.puffs(at, 7)
+			_sfx.play(&"boing", loud, 1.25)
+			_sfx.play(&"slam", loud * 0.45, 1.6)
+			if mine:
+				_camera.punch(4.0)
+				Input.vibrate_handheld(25)
+		&"clean": # Dodged a row: a tick that climbs higher and higher.
+			if mine:
+				_sfx.play(&"tick", 0.8, 0.8 + minf(other, 14) * 0.07)
+		&"close":
+			if mine:
+				_sfx.play(&"wind", 0.9, 1.3)
+				_camera.punch(4.0)
+		&"land":
+			kart.kick(-7.0)
+			_fx.puffs(at, 5)
+			if other >= 0: # Onto a roof.
+				_track.bounce(other, 0.12)
+				_sfx.play(&"slam", loud * 0.7, 1.3)
+				if mine:
+					_camera.shake(0.25)
+		&"duck":
+			_sfx.play(&"whoosh", loud, 0.6)
+		&"slam":
+			kart.kick(-13.0)
+			_sfx.play(&"slam", loud)
+			var s := sim.racers[id]
+			_fx.shockwave(_track.sample(s.track_distance, s.lane_index * Track.LANE_WIDTH))
+			if mine:
+				_camera.shake(0.7)
+		&"popped":
+			kart.kick(6.0)
+		&"curb":
+			kart.nudge(other)
+			_sfx.play(&"bonk", loud * 0.5, 1.4)
+		&"shove", &"bounce":
+			var dir := signf(sim.racers[other].lane_index - sim.racers[id].lane_index)
+			if event == &"bounce":
+				kart.nudge(dir)
+			_karts[other].kick(-9.0)
+			kart.kick(7.0)
+			_fx.stars((at + _karts[other].global_position) * 0.5)
+			_sfx.play(&"bonk", maxf(loud, _loudness(other)))
+			if mine:
+				_camera.shake(0.15)
+			elif other == 0:
+				_camera.shake(0.4)
+		&"bump":
+			_karts[other].kick(6.0)
+			kart.kick(-6.0)
+			_sfx.play(&"bonk", loud * 0.6, 1.3)
+		&"head_bonk":
+			kart.kick(10.0)
+			_fx.stars(_karts[other].global_position + Vector3.UP)
+			_sfx.play(&"boing", maxf(loud, _loudness(other)), 1.3)
+			_sfx.play(&"bonk", maxf(loud, _loudness(other)))
+			if other == 0:
+				_camera.shake(0.6)
+		&"pad", &"draft":
+			kart.kick(5.0)
+			_fx.boost_ring(kart.global_transform, Palette.GLOW)
+			_sfx.play(&"boost", loud, 1.0 if event == &"pad" else 1.25)
+			if mine:
+				_camera.punch(8.0 if event == &"pad" else 5.0)
+		&"bonk": # Crash: big one.
+			kart.kick(-14.0)
+			_track.knock(other, -1.0 if kart.lane_visual > 0.1 else 1.0)
+			_sfx.play(&"bonk", loud)
+			_sfx.play(&"smash", loud * 0.6, 0.8)
+			_fx.stars(at)
+			_fx.smoke(at)
+			if mine:
+				_camera.shake(1.0)
+				Input.vibrate_handheld(80)
+		&"slip", &"rammed": # Spin: small one.
+			_fx.smoke(at)
+			_sfx.play(&"splat" if event == &"slip" else &"bonk", maxf(loud, _loudness(other) if event == &"rammed" else 0.0), 1.2)
+			if mine:
+				_camera.shake(0.35)
+		&"smash":
+			_fx.splinters(at)
+			_sfx.play(&"smash", loud)
+			if mine:
+				_camera.shake(0.4)
+		&"blocked":
+			_fx.stars(at)
+			_sfx.play(&"ting", loud)
+			_fx.boost_ring(kart.global_transform, Palette.GLOW)
+		&"trap":
+			for f in sim.features:
+				if f.id == other:
+					_track.add_feature(f)
+		&"trap_gone":
+			_track.remove_feature(other)
+		&"item":
+			if mine:
+				_sfx.play(&"pickup")
+		&"use":
+			_show_item_use(id, other, loud, mine)
+		&"punched":
+			_squash_fx(id)
+			if other == 0:
+				_mark_result(id, true)
+		&"finish":
+			_fx.confetti(_karts[id].global_position + Vector3.UP * 2.0)
+			if mine:
+				_sfx.play(&"fanfare")
+				_hud.show_finish(sim.racers[0].place, sim.racers[0].finish_time, _coins.picked)
+				SaveData.save()
+
+
+## Shows on the target itself if your attack worked.
+func _mark_result(id: int, hit: bool) -> void:
+	var at := _karts[id].global_position + Vector3.UP * 0.9
+	if not _camera.is_position_behind(at):
+		_hud.lock_on.result(_camera.unproject_position(at), hit)
+
+
+func _squash_fx(id: int) -> void:
+	_karts[id].kick(-14.0)
+	_fx.stars(_karts[id].global_position + Vector3.UP * 0.6)
+	_sfx.play(&"bonk", maxf(_loudness(id), 0.3))
+	if id == 0:
+		_camera.shake(0.9)
+		Input.vibrate_handheld(80)
+
+
+func _show_attack_hit(id: int, by: int) -> void:
+	var kind := sim.last_attack.kind
+	if kind == Items.Kind.PAINT:
+		_fx.paint(_karts[id].global_position + Vector3.UP * 1.4)
+		_sfx.play(&"splat", maxf(_loudness(id), 0.3), 0.8)
+		if id == 0:
+			_hud.paint.splash(Items.PAINT_TIME)
+	elif kind == Items.Kind.HOOK:
+		_sfx.play(&"launch", maxf(_loudness(id), _loudness(by)), 1.4)
+		_fx.smoke(_karts[id].global_position)
+		_fx.boost_ring(_karts[by].global_transform, Palette.LIME)
+	else:
+		_squash_fx(id)
+	if by == 0:
+		_mark_result(id, true)
+
+
+func _show_item_use(id: int, kind: int, loud: float, mine: bool) -> void:
+	_karts[id].kick(8.0)
+	match kind:
+		Items.Kind.TURBO:
+			_sfx.play(&"boost", loud, 0.8)
+		Items.Kind.ROCKET:
+			_sfx.play(&"rocket", loud)
+		Items.Kind.SHIELD:
+			_sfx.play(&"ting", loud, 0.7)
+		Items.Kind.GLOVE, Items.Kind.HOOK, Items.Kind.PAINT, Items.Kind.DRONE:
+			_sfx.play(&"launch", loud)
+		Items.Kind.SPILL:
+			_sfx.play(&"splat", loud, 0.8)
+		Items.Kind.SPRINGS:
+			_sfx.play(&"boing", loud, 0.6)
+		Items.Kind.MAGNET:
+			_sfx.play(&"lock", loud, 0.6)
+		Items.Kind.HORN:
+			_sfx.play(&"megahonk", maxf(loud, 0.4))
+			var s := sim.racers[id]
+			_fx.shockwave(_track.sample(s.track_distance, s.lane_index * Track.LANE_WIDTH), 16.0)
+			_camera.shake(0.4)
+	if mine:
+		if kind == Items.Kind.TURBO or kind == Items.Kind.ROCKET:
+			_camera.punch(9.0)

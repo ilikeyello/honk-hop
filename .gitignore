@@ -1,0 +1,6 @@
+.godot/
+*.translation
+build/
+tools/last_update.zip
+tools/old_models/
+*.blend1

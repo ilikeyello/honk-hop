@@ -1,0 +1,89 @@
+class_name Tuning
+## Every number and switch you can change from the Debug screen, in one place.
+## Add a line to SLIDERS or SWITCHES and it shows up in the Debug screen by itself.
+
+const FILE := "user://debug_settings_v4.cfg"
+
+## key: [label, default, smallest, biggest, step]
+const SLIDERS := {
+	"racers": ["Racers (1 to 6) *", 6, 1, 6, 1],
+	"game_speed": ["Game speed", 1.0, 0.2, 2.0, 0.05],
+	"race_length": ["Race length (m) *", 1500, 400, 3000, 100],
+	"kart_speed": ["Kart speed", 22.0, 10.0, 45.0, 1.0],
+	"boost_speed": ["Boost speed", 32.0, 20.0, 60.0, 1.0],
+	"jump_power": ["Jump power", 9.6, 5.0, 18.0, 0.2],
+	"gravity": ["Gravity", 26.0, 10.0, 50.0, 1.0],
+	"dodge_bonus": ["Top speed from dodging", 0.18, 0.0, 0.6, 0.02],
+	"speed_up": ["Extra speed by the end", 0.05, 0.0, 0.6, 0.05],
+	"rubber_band": ["Rubber band", 0.4, 0.0, 1.0, 0.05],
+	"bot_skill": ["Bot skill", 0.5, 0.0, 1.0, 0.05],
+	"obstacles": ["Obstacle amount *", 1.0, 0.0, 1.0, 0.1],
+	"traffic_speed": ["Traffic speed", 8.0, 2.0, 16.0, 0.5],
+	"dodge_window": ["Time to dodge an attack", 0.4, 0.15, 1.0, 0.05],
+	"camera_height": ["Camera height", 5.4, 2.0, 12.0, 0.2],
+	"camera_back": ["Camera distance", 7.9, 4.0, 16.0, 0.2],
+	"camera_fov": ["Camera zoom out", 54.0, 35.0, 85.0, 1.0],
+}
+
+## key: [label, default]
+const SWITCHES := {
+	"no_crash": ["I can't crash", false],
+	"autopilot": ["Autopilot drives me", false],
+	"traffic_moves": ["Traffic moves *", true],
+	"items_on": ["Power-ups *", true],
+	"bot_items": ["Bots use power-ups", true],
+	"same_track": ["Same track every race *", false],
+	"show_stats": ["Show numbers on screen", false],
+}
+
+## -1 means "all / random".
+const PICKS := { "only_obstacle": -1, "only_item": -1 }
+
+static var _values := {}
+
+
+static func num(key: String) -> float:
+	return _all()[key]
+
+
+static func on(key: String) -> bool:
+	return _all()[key]
+
+
+static func pick(key: String) -> int:
+	return _all()[key]
+
+
+static func put(key: String, value: Variant) -> void:
+	_all()[key] = value
+
+
+static func reset() -> void:
+	_values = {}
+	for key: String in SLIDERS:
+		_values[key] = SLIDERS[key][1]
+	for key: String in SWITCHES:
+		_values[key] = SWITCHES[key][1]
+	_values.merge(PICKS)
+
+
+static func save() -> void:
+	var file := ConfigFile.new()
+	for key: String in _all():
+		file.set_value("debug", key, _values[key])
+	file.save(FILE)
+
+
+static func load_saved() -> void:
+	reset()
+	var file := ConfigFile.new()
+	if file.load(FILE) != OK:
+		return
+	for key: String in _values:
+		_values[key] = file.get_value("debug", key, _values[key])
+
+
+static func _all() -> Dictionary:
+	if _values.is_empty():
+		reset()
+	return _values
