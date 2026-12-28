@@ -334,7 +334,7 @@ func _round_button(icon: String, words: String, color: Color, action: Callable) 
 	col.add_child(b)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	UiKit.put_picture(b, icon, 18)
-	var label := UiKit.text(words, UiKit.fit(words, 21, 106))
+	var label := UiKit.text(words, 19)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(label)
 	return col
