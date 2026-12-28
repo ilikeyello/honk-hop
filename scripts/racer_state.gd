@@ -19,6 +19,8 @@ var effects := 0                 ## What to draw on the car, see Effect.
 # --- Local helpers (only the machine running the simulation needs these) ----
 var id := 0
 var racer_name := ""
+var perks := Perks.new()         ## What their car, wheels and driver do.
+var turbo_time := 0.0
 var pace := 1.0                  ## Bots use this to stay near the player.
 var prev_distance := 0.0         ## Last tick, for smooth drawing between ticks.
 var prev_height := 0.0

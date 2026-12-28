@@ -24,6 +24,7 @@ var _card_cup: Glyph
 var _card_place: Label
 var _card_time: Label
 var _card_coins: Label
+var _card_level: LevelBar
 var _bar: Control
 var _over := false
 var _item_box: PanelContainer
@@ -167,7 +168,7 @@ func end_race() -> void:
 
 
 ## The card under the podium.
-func show_finish(place: int, seconds: float, coins: int) -> void:
+func show_finish(place: int, seconds: float, coins: int, old_xp: int) -> void:
 	var medal: Color = [Palette.YELLOW, Color("d5dbe6"), Color("e0935a")][place - 1] if place <= 3 else Palette.PURPLE.lightened(0.35)
 	_card_cup.color = medal
 	_card_cup.queue_redraw()
@@ -175,6 +176,7 @@ func show_finish(place: int, seconds: float, coins: int) -> void:
 	_card_time.text = "%.1f" % seconds
 	_card_coins.text = "+%d" % coins
 	_card.visible = true
+	_card_level.fill(old_xp, SaveData.xp, 1.6)
 	end_race()
 	_lines.strength = 0.0
 	_bounce(_card, 0.4)
@@ -266,20 +268,20 @@ func _build_card() -> void:
 	_card.visible = false
 	_root.add_child(_card)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
+	box.add_theme_constant_override("separation", 10)
 	_card.add_child(box)
 	var top := HBoxContainer.new()
 	top.alignment = BoxContainer.ALIGNMENT_CENTER
 	top.add_theme_constant_override("separation", 26)
 	box.add_child(top)
-	_card_cup = Glyph.make(Glyph.Kind.CUP, 130)
+	_card_cup = Glyph.make(Glyph.Kind.CUP, 116)
 	top.add_child(_card_cup)
 	_card_place = Label.new()
 	_card_place.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_card_place.offset_bottom = -45
+	_card_place.offset_bottom = -40
 	_card_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_card_place.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_card_place.add_theme_font_size_override("font_size", 54)
+	_card_place.add_theme_font_size_override("font_size", 48)
 	_card_cup.add_child(_card_place)
 	var facts := GridContainer.new()
 	facts.columns = 2
@@ -292,6 +294,8 @@ func _build_card() -> void:
 	facts.add_child(_picture("coin", 48))
 	_card_coins = Label.new()
 	facts.add_child(_card_coins)
+	_card_level = LevelBar.new()
+	box.add_child(_card_level)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
 	box.add_child(buttons)
@@ -305,7 +309,7 @@ func _build_card() -> void:
 
 func _symbol_button(kind: Glyph.Kind, color: Color, action: Callable) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size.y = 100
+	b.custom_minimum_size.y = 88
 	b.focus_mode = Control.FOCUS_NONE
 	UiTheme.tint(b, color, 10)
 	b.pressed.connect(action)

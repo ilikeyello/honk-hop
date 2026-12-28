@@ -9,6 +9,8 @@ signal skip_to_end
 signal attack_me
 signal restart
 signal go_menu
+signal unlock_all
+signal lock_all
 
 var _list: VBoxContainer
 var _race_tools: VBoxContainer
@@ -55,9 +57,23 @@ func _ready() -> void:
 	scroll.add_child(_list)
 
 	_build_race_tools()
+	_list.add_child(_text("Shop and garage", 26, Palette.YELLOW))
+	_add_switch("free_coins")
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 8)
+	_list.add_child(tools)
+	for tool: Array in [["Unlock everything", Palette.TEAL, unlock_all], ["Lock it all again", Palette.ORANGE, lock_all]]:
+		var sig: Signal = tool[2]
+		var b := _button(tool[0], tool[1], func() -> void:
+			sig.emit()
+			close())
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tools.add_child(b)
+	_list.add_child(_text("Race", 26, Palette.YELLOW))
 	_build_picks()
 	for key: String in Tuning.SWITCHES:
-		_add_switch(key)
+		if key != "free_coins":
+			_add_switch(key)
 	for key: String in Tuning.SLIDERS:
 		_add_slider(key)
 	_list.add_child(_button("Reset everything", Palette.ORANGE, func() -> void:

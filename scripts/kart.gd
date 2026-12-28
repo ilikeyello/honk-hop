@@ -53,16 +53,16 @@ func _ready() -> void:
 	add_child(_shadow)
 
 
-## Puts a driver in a car. See SaveData.look_of() for what `look` holds.
+## Puts a driver in a car. See Catalog.look() for what `look` holds.
 func dress(look: Dictionary) -> void:
 	if look == _look:
 		return
 	_look = look
 	if _car:
 		_car.free()
-	_car = Models.make(look.car, look)
+	_car = Models.car(look)
 	_rig.add_child(_car)
-	_driver = Models.make(look.driver)
+	_driver = Models.driver(look)
 	_driver.position = _car.get_node("Seat").position
 	_car.add_child(_driver)
 	_head = _driver.get_node("Head")

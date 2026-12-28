@@ -127,6 +127,10 @@ const BLENDER := {
 	"WindowLit": Color("ffe3a0"),
 	"Awning": Color("e2504a"),
 	"Roof": Color("6d5f73"),
+	"Pink": Color("ff7fb5"),
+	"Teal": Color("35c9bd"),
+	"Dough": Color("dda15a"),
+	"Night": Color("343850"),
 	"Leaf": Color("5fbf5a"),
 	"LeafLight": Color("86d66a"),
 }

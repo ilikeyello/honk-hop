@@ -143,6 +143,8 @@ func setup(names: Array[String], track_features: Array[TrackFeature], race_lengt
 func go() -> void:
 	running = true
 	for r in racers:
+		if r.perks.start_shield:
+			r.shield_time = Items.SHIELD_TIME
 		r.set_state(RacerState.State.DRIVE)
 		r.speed = 10.0
 		if r.start_pressed >= 0.0:
@@ -249,6 +251,7 @@ func _effects_of(r: RacerState) -> int:
 func _tick_timers(r: RacerState, dt: float) -> void:
 	r.state_time += dt
 	r.boost_time = maxf(0.0, r.boost_time - dt)
+	r.turbo_time = maxf(0.0, r.turbo_time - dt)
 	r.safe_time = maxf(0.0, r.safe_time - dt)
 	r.bump_cooldown = maxf(0.0, r.bump_cooldown - dt)
 	r.ram_time = maxf(0.0, r.ram_time - dt)
@@ -296,16 +299,16 @@ func _do_swipe(r: RacerState, cmd: Command) -> bool:
 				r.left_ramp = -10.0
 				r.height = maxf(r.height, TrackFeature.RAMP_HEIGHT * 0.9)
 				_launch(r, RAMP_LAUNCH)
-				_boost(r, RAMP_BOOST, Tuning.num("kart_speed") * RAMP_BOOST_SPEED, true)
+				_boost(r, RAMP_BOOST * r.perks.ramp_time, Tuning.num("kart_speed") * RAMP_BOOST_SPEED, true)
 				happened.emit(&"ramp", r.id, -1)
 			elif not r.grounded and time - r.rolled_off > LATE_JUMP:
 				return false
 			elif r.spring_time > 0.0:
-				_launch(r, Tuning.num("jump_power") * Items.SPRING_JUMP)
+				_launch(r, Tuning.num("jump_power") * Items.SPRING_JUMP * sqrt(r.perks.jump))
 				r.high_jump = true
 				happened.emit(&"jump", r.id, 1)
 			else:
-				_launch(r, Tuning.num("jump_power") * sqrt(JUMP_SNAP), JUMP_SNAP)
+				_launch(r, Tuning.num("jump_power") * sqrt(JUMP_SNAP * r.perks.jump), JUMP_SNAP)
 				happened.emit(&"jump", r.id, -1)
 		Command.DOWN:
 			if r.grounded:
@@ -379,8 +382,8 @@ func _drive(r: RacerState, dt: float) -> void:
 		return
 	# Everything gets faster towards the finish.
 	var hurry := 1.0 + Tuning.num("speed_up") * progress(r)
-	var target := Tuning.num("kart_speed") * r.pace * hurry * speed_bonus(r)
-	var rate := ACCEL
+	var target := Tuning.num("kart_speed") * r.pace * hurry * speed_bonus(r) * r.perks.top_speed
+	var rate := ACCEL * r.perks.accel
 	if r.state == RacerState.State.FLAT:
 		target = CRASH_SPEED
 	elif r.state == RacerState.State.SPIN:
@@ -605,7 +608,7 @@ func _touch_goodie(r: RacerState, f: TrackFeature) -> void:
 	var above := r.height - f.base
 	if f.kind == TrackFeature.Kind.PAD and above < 0.5 and not r.is_stunned():
 		r.touched[f.id] = time
-		_boost(r, 1.2, Tuning.num("boost_speed"), true)
+		_boost(r, 1.2 * r.perks.pad_time, Tuning.num("boost_speed"), true)
 		happened.emit(&"pad", r.id, f.id)
 	elif f.kind == TrackFeature.Kind.ITEM and above < 2.0:
 		r.touched[f.id] = time
@@ -618,6 +621,9 @@ func _touch_hazard(r: RacerState, f: TrackFeature) -> void:
 	if r.is_stunned() or r.safe_time > 0.0:
 		return
 	r.touched[f.id] = time
+	if r.perks.oil_proof and (f.kind == TrackFeature.Kind.OIL or f.kind == TrackFeature.Kind.SPILL):
+		happened.emit(&"immune", r.id, f.id)
+		return
 	match f.kind:
 		TrackFeature.Kind.OIL:
 			if _try_stun(r, RacerState.State.SPIN, SPIN_TIME):
@@ -683,7 +689,7 @@ func _try_stun(r: RacerState, how: RacerState.State, seconds: float) -> bool:
 	if how == RacerState.State.FLAT: # Only a real crash resets your speed.
 		r.streak = 0
 		r.spoiled_row = r.next_row
-	r.stun_total = seconds
+	r.stun_total = seconds * (r.perks.crash_time if how == RacerState.State.FLAT else 1.0)
 	r.set_state(how)
 	return true
 
@@ -713,16 +719,17 @@ func _use_item(r: RacerState) -> void:
 	happened.emit(&"use", r.id, kind)
 	match kind:
 		Items.Kind.TURBO:
-			_boost(r, Items.TURBO_TIME, Tuning.num("boost_speed") + 1.0, true)
+			r.turbo_time = Items.TURBO_TIME * r.perks.turbo_time
+			_boost(r, r.turbo_time, Tuning.num("boost_speed") + 1.0, true)
 		Items.Kind.ROCKET:
 			r.rocket_time = Items.ROCKET_TIME
 			r.set_state(RacerState.State.AIR)
 		Items.Kind.SHIELD:
-			r.shield_time = Items.SHIELD_TIME
+			r.shield_time = Items.SHIELD_TIME * r.perks.shield_time
 		Items.Kind.SPRINGS:
-			r.spring_time = Items.SPRING_TIME
+			r.spring_time = Items.SPRING_TIME * r.perks.timed
 		Items.Kind.MAGNET:
-			r.magnet_time = Items.MAGNET_TIME # Coins are local, see coins.gd.
+			r.magnet_time = Items.MAGNET_TIME * r.perks.timed # Coins are local, see coins.gd.
 		Items.Kind.SPILL:
 			var trap := TrackFeature.new(_new_id(), TrackFeature.Kind.SPILL, r.lane_index, r.track_distance - 3.6, -1, _ground_height(r))
 			features.append(trap)
@@ -748,7 +755,7 @@ func targets_of(id: int, kind: int) -> Array[int]:
 			Items.Kind.HORN:
 				out.append(o.id)
 			Items.Kind.DRONE:
-				if out.is_empty():
+				if out.is_empty() and not o.perks.hidden: # Next one if the leader is hidden.
 					out.append(o.id)
 			_:
 				out = [o.id] # Keeps the last one: the closest ahead.
@@ -765,6 +772,9 @@ func attack(owner: int, target: int, kind: int) -> void:
 	var gap := absf(racers[target].track_distance - a.from)
 	a.total = minf(ATTACK_BASE_TIME + gap / ATTACK_METRES_PER_SECOND, ATTACK_LONGEST)
 	a.window = minf(Tuning.num("dodge_window") * lerpf(0.75, 1.25, clampf(gap / 60.0, 0.0, 1.0)), a.total * 0.6)
+	var quick := racers[target].perks.reaction # Sees it coming sooner, dodges it longer.
+	a.window *= quick
+	a.total += 0.6 * (quick - 1.0) + a.window * (1.0 - 1.0 / quick)
 	a.time_left = a.total
 	attacks.append(a)
 	last_attack = a
@@ -828,6 +838,9 @@ func can_swap(r: RacerState, dir: int) -> bool:
 func _land_attack(a: Attack, t: RacerState) -> bool:
 	match a.kind:
 		Items.Kind.PAINT:
+			if t.perks.paint_proof:
+				happened.emit(&"immune", t.id, -1)
+				return false
 			if _is_protected(t) or t.shield_time > 0.0:
 				return _try_stun(t, RacerState.State.SPIN, 0.1) # Uses up the shield.
 			t.paint_time = Items.PAINT_TIME
@@ -870,10 +883,14 @@ func _meet(a: RacerState, b: RacerState) -> void:
 			if drop > -0.4 and drop < 1.8: # Swiped down on them: squashed!
 				_launch(a, HEAD_BOUNCE)
 				var squashed := _try_stun(b, RacerState.State.FLAT, CRASH_TIME)
+				if squashed and a.perks.squash_boost:
+					_boost(a, 0.8, Tuning.num("kart_speed") * 1.25)
 				happened.emit(&"head_bonk" if squashed else &"head_hop", a.id, b.id)
 			return
 		if b.grounded and drop > 0.2 and drop < 1.6:
 			_launch(a, HEAD_BOUNCE) # Just landed on their head: they only wobble.
+			if a.perks.head_boost:
+				_boost(a, 0.5, Tuning.num("kart_speed") * 1.18)
 			happened.emit(&"head_hop", a.id, b.id)
 			return
 
@@ -916,7 +933,7 @@ func _update_drafts(dt: float) -> void:
 						and b.speed > 15.0:
 					tucked = true
 		if tucked:
-			a.draft += dt / DRAFT_FILL_TIME
+			a.draft += dt / DRAFT_FILL_TIME * a.perks.draft
 			if a.draft >= 1.0:
 				a.draft = 0.0
 				_boost(a, 1.0, Tuning.num("kart_speed") * DRAFT_SPEED)

@@ -7,18 +7,18 @@ enum Mood { IDLE, CHEER, SAD }
 var mood := Mood.IDLE
 var energy := 1.0 ## How wildly they celebrate.
 
-var _driver := ""
+var _look := {}
 var _body: Node3D
 var _parts := {} # "Head", "ArmL"... -> Node3D
 var _tears: Array[MeshInstance3D] = []
 var _clock := randf() * 10.0
 
 
-## `driver` is a shop id, like "driver_chef".
-func dress(driver: String, new_mood: Mood) -> void:
+## See Catalog.look() for what `look` holds.
+func dress(look: Dictionary, new_mood: Mood) -> void:
 	mood = new_mood
-	if driver != _driver:
-		_driver = driver
+	if look.driver != _look.get("driver") or look.style != _look.get("style"):
+		_look = look
 		_build()
 	_parts.Happy.visible = mood != Mood.SAD
 	_parts.Sad.visible = mood == Mood.SAD
@@ -30,7 +30,7 @@ func _build() -> void:
 	if _body:
 		_body.free()
 	_tears.clear()
-	_body = Models.make(_driver.replace("driver_", "stand_"))
+	_body = Models.driver(_look, true)
 	add_child(_body)
 	for part: String in ["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR", "Happy", "Sad"]:
 		_parts[part] = _body.get_node(part)

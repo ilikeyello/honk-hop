@@ -14,7 +14,7 @@ func show_times(left: Dictionary, dt: float) -> void:
 		if not left.has(kind):
 			_shown.erase(kind)
 	for kind: int in left:
-		var full: float = Items.TIMES[kind]
+		var full := maxf(Items.TIMES[kind], left[kind])
 		if not _shown.has(kind) or left[kind] > _shown[kind][0] + 0.2:
 			_shown[kind] = [left[kind], full, 1.0] # Just started: pop!
 		_shown[kind][0] = left[kind]

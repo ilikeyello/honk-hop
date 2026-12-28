@@ -22,7 +22,9 @@ Open `project.godot` in Godot 4.7 and press Play. The main scene is `scenes/main
 - `scripts/`: the game. `race_sim.gd` holds all the race rules, `course_layout.gd` builds the tracks, `stage.gd` is the start screen and podium, and `game.gd` shows it all on screen.
 - `art/`: models, icons and colors
 - `audio/`: sounds
-- `tools/`: scripts that make the models (Blender) and sounds
+- `tools/`: scripts that make the models (Blender), sounds and garage pictures
+
+Add or change unlocks in `scripts/catalog.gd`: every car body, wheel, paint, driver and style is one line there.
 
 ## Branches
 

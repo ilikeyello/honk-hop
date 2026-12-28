@@ -39,9 +39,7 @@ const CHANCES := {
 ## What's running on this racer right now: { Kind: seconds left }.
 static func running(r: RacerState) -> Dictionary:
 	var out := {}
-	if r.boost_time > 0.0 and is_equal_approx(r.boost_total, TURBO_TIME):
-		out[Kind.TURBO] = r.boost_time
-	for pair: Array in [[Kind.ROCKET, r.rocket_time], [Kind.SHIELD, r.shield_time], [Kind.SPRINGS, r.spring_time], [Kind.MAGNET, r.magnet_time]]:
+	for pair: Array in [[Kind.TURBO, minf(r.turbo_time, r.boost_time)], [Kind.ROCKET, r.rocket_time], [Kind.SHIELD, r.shield_time], [Kind.SPRINGS, r.spring_time], [Kind.MAGNET, r.magnet_time]]:
 		if pair[1] > 0.0:
 			out[pair[0]] = pair[1]
 	return out

@@ -1,7 +1,8 @@
 class_name Stage
 extends Node3D
 ## A little town square, far away from the road. The start page shows your
-## driver next to the car here, and every race ends here on the podium.
+## driver next to the car here, the Mystery Toolbox opens here, and every race
+## ends here on the podium.
 ## The front (where the camera is) is +Z.
 
 const PODIUM_TOPS: Array[Vector3] = [Vector3(0, 1.27, 0), Vector3(-1.32, 0.89, 0), Vector3(1.32, 0.59, 0)]
@@ -10,6 +11,12 @@ const GARAGE := Vector3(0, 0, -4.0) ## Where your car is parked on the start pag
 
 var _home := Node3D.new()
 var _ending := Node3D.new()
+var _shop := Node3D.new()
+var _toolbox: Node3D
+var _prize: Node3D
+var _rays: Node3D
+var _opening: Tween
+var _wearing := {}
 var _my_car: Node3D
 var _me: Person
 var _people: Array[Person] = []
@@ -29,26 +36,110 @@ func _ready() -> void:
 	_me = _person(_home)
 	add_child(_ending)
 	_build_podium()
+	add_child(_shop)
+	_build_shop()
 
 
 ## Start page: you, standing next to your car.
 func show_home(look: Dictionary) -> void:
-	visible = true
-	_home.visible = true
-	_ending.visible = false
+	_show_only(_home)
+	if look == _wearing:
+		return
+	_wearing = look
 	if _my_car:
 		_my_car.queue_free()
 	_my_car = _park(look, _home, GARAGE + Vector3(-0.75, 0, 0), 0.62)
-	_me.dress(look.driver, Person.Mood.IDLE)
+	_me.dress(look, Person.Mood.IDLE)
 	_me.position = GARAGE + Vector3(1.15, 0, 1.15)
 	_me.rotation.y = PI + 0.12
 
 
+func _show_only(part: Node3D) -> void:
+	visible = true
+	for scene: Node3D in [_home, _shop, _ending]:
+		scene.visible = scene == part
+
+
+# --- Mystery Toolbox --------------------------------------------------------------
+
+## The closed toolbox, waiting.
+func show_shop() -> void:
+	_show_only(_shop)
+	if _opening:
+		_opening.kill()
+	if _prize:
+		_prize.queue_free()
+		_prize = null
+	_rays.visible = false
+	_toolbox.position = GARAGE
+	_toolbox.rotation = Vector3(0, PI + 0.35, 0)
+	_toolbox.scale = Vector3.ONE
+	_toolbox.get_node("Lid").rotation = Vector3.ZERO
+
+
+## Shake, shake, shake... pop! `sound` gets the name of each sound, `done` runs
+## when the prize is up.
+func open_toolbox(item: Dictionary, sound: Callable, done: Callable) -> void:
+	show_shop()
+	var color: Color = Catalog.RARITY_COLORS[item.rarity]
+	_prize = _make_prize(item)
+	_prize.visible = false
+	_shop.add_child(_prize)
+	for ray: MeshInstance3D in _rays.get_children():
+		(ray.material_override as StandardMaterial3D).albedo_color = Color(color.lightened(0.25), 0.5)
+	var lid: Node3D = _toolbox.get_node("Lid")
+	_opening = create_tween()
+	for i in 3 + item.rarity: # Rarer = it struggles longer.
+		var wild: float = 0.05 + 0.03 * i
+		_opening.tween_callback(sound.bind(&"tick", 0.8 + 0.12 * i))
+		for turn: float in [wild, -wild, 0.0]:
+			_opening.tween_property(_toolbox, "rotation:z", turn, 0.055)
+		_opening.parallel().tween_property(_toolbox, "position:y", 0.05 + 0.04 * i, 0.055)
+		_opening.tween_property(_toolbox, "position:y", 0.0, 0.07)
+		_opening.tween_interval(0.13)
+	_opening.tween_property(_toolbox, "scale", Vector3(1.15, 0.72, 1.15), 0.16).set_ease(Tween.EASE_OUT)
+	_opening.tween_callback(func() -> void:
+		sound.call(&"boing", 1.0)
+		sound.call([&"pickup", &"perfect", &"perfect", &"fanfare"][item.rarity], 1.0)
+		_prize.visible = true
+		_prize.position = GARAGE + Vector3(0, 0.6, 0)
+		_prize.scale = Vector3.ONE * 0.15
+		_rays.visible = true
+		_rays.scale = Vector3.ONE * 0.1)
+	_opening.tween_property(_toolbox, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	_opening.parallel().tween_property(lid, "rotation:x", 1.95, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_opening.parallel().tween_property(_prize, "position", GARAGE + Vector3(0, 1.55, 0.2), 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_opening.parallel().tween_property(_prize, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_opening.parallel().tween_property(_rays, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_opening.tween_callback(done)
+
+
+## What floats out of the box, turning around slowly.
+func _make_prize(item: Dictionary) -> Node3D:
+	var holder := Node3D.new()
+	var look := SaveData.look_with(item)
+	match item.kind:
+		"body", "paint":
+			var car := Models.car(look)
+			car.scale = Vector3.ONE * 0.62
+			holder.add_child(car)
+		"wheels":
+			var tyre := MeshInstance3D.new()
+			tyre.mesh = Models.mesh(item.id)
+			tyre.scale = Vector3.ONE * 1.7
+			tyre.position.y = 0.7
+			tyre.rotation.y = PI * 0.5
+			holder.add_child(tyre)
+		_:
+			var somebody := _person(holder)
+			somebody.dress(look, Person.Mood.CHEER)
+			somebody.energy = 0.3
+	return holder
+
+
 ## The ending. `looks` = everyone in finishing order, `mine` = your spot in it.
 func show_podium(looks: Array[Dictionary], mine: int) -> void:
-	visible = true
-	_home.visible = false
-	_ending.visible = true
+	_show_only(_ending)
 	_time = 0.0
 	for car in _cars:
 		car.queue_free()
@@ -58,7 +149,7 @@ func show_podium(looks: Array[Dictionary], mine: int) -> void:
 		if i >= looks.size():
 			continue
 		var winner := i < 3
-		_people[i].dress(looks[i].driver, Person.Mood.CHEER if winner else Person.Mood.SAD)
+		_people[i].dress(looks[i], Person.Mood.CHEER if winner else Person.Mood.SAD)
 		_people[i].energy = [1.0, 0.7, 0.5][i] if winner else 1.0
 		_people[i].position = PODIUM_TOPS[i] if winner else LOSERS[i - 3]
 		_people[i].rotation.y = PI + (0.0 if winner else [-0.25, 0.3, -0.35][i - 3])
@@ -73,13 +164,18 @@ func show_podium(looks: Array[Dictionary], mine: int) -> void:
 		_cloud.position = _people[looks.size() - 1].position + Vector3(0, 2.5, 0)
 
 
-## Points the camera. `shop` = leave more room for the shop at the bottom.
-func film_home(camera: ChaseCamera, shop: bool, clock: float, dt: float) -> void:
-	_low = lerpf(_low, 1.0 if shop else 0.0, 1.0 - exp(-7.0 * dt))
+## Points the camera. `garage` = leave more room for the buttons at the bottom.
+func film_home(camera: ChaseCamera, garage: bool, clock: float, dt: float) -> void:
+	_low = lerpf(_low, 1.0 if garage else 0.0, 1.0 - exp(-7.0 * dt))
 	var turn := sin(clock * 0.35) * 0.16
-	var middle := GARAGE + Vector3(0.05, lerpf(0.72, -1.75, _low), 0.3)
+	var middle := GARAGE + Vector3(0.05, lerpf(0.72, -1.95, _low), 0.3)
 	var away := lerpf(6.6, 9.4, _low)
 	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * away, lerpf(1.75, 2.1, _low), cos(turn) * away)), global_transform * middle, 40.0)
+
+
+func film_shop(camera: ChaseCamera, clock: float) -> void:
+	var turn := sin(clock * 0.4) * 0.1
+	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * 7.6, 2.3, cos(turn) * 7.6)), global_transform * (GARAGE + Vector3(0, 0.35, 0)), 40.0)
 
 
 ## Starts close on you, then pulls back to show everybody.
@@ -99,9 +195,12 @@ func party_spot() -> Vector3:
 
 
 func _process(_dt: float) -> void:
+	var t := Time.get_ticks_msec() * 0.001
+	if visible and _shop.visible and _prize:
+		_prize.rotation.y = PI + 0.5 + sin(t * 1.1) * 0.7
+		_rays.rotation.z = t * 0.5
 	if not visible or not _ending.visible:
 		return
-	var t := Time.get_ticks_msec() * 0.001
 	_arrow.position = _spotlight + Vector3(0, _arrow_height + absf(sin(t * 4.0)) * 0.22, 0)
 	_arrow.rotation.y = t * 2.0
 	_cloud.get_child(0).position.x = sin(t * 1.3) * 0.08
@@ -119,7 +218,7 @@ func _person(parent: Node3D) -> Person:
 
 
 func _park(look: Dictionary, parent: Node3D, at: Vector3, turn: float) -> Node3D:
-	var car := Models.make(look.car, look)
+	var car := Models.car(look)
 	car.position = at
 	car.rotation.y = PI + turn
 	parent.add_child(car)
@@ -150,6 +249,27 @@ func _build_square() -> void:
 		tower.position = Vector3(-46.0 + i * 44.0, 0, -80.0 - (i % 2) * 14.0)
 		tower.scale = Vector3(22, 36 + i * 9, 18)
 		add_child(tower)
+
+
+func _build_shop() -> void:
+	_toolbox = Models.make("toolbox")
+	_shop.add_child(_toolbox)
+	_rays = Node3D.new()
+	_rays.position = GARAGE + Vector3(0, 2.1, -1.6)
+	_shop.add_child(_rays)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var beam := LowPoly.new()
+	for i in 12:
+		var a := Vector3(cos(TAU * i / 12.0 - 0.13), sin(TAU * i / 12.0 - 0.13), 0) * 3.6
+		var b := Vector3(cos(TAU * i / 12.0 + 0.13), sin(TAU * i / 12.0 + 0.13), 0) * 3.6
+		beam.tri(Vector3.ZERO, a, b, Palette.WHITE, Vector3.BACK)
+	var node := beam.node()
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rays.add_child(node)
 
 
 func _build_podium() -> void:

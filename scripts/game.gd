@@ -35,6 +35,7 @@ var _iris: Iris
 var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
+var _clean_rows := 0 # Rows you dodged in this race. Good for XP.
 
 @onready var _track: Track = $Track
 @onready var _hud: Hud = $Hud
@@ -69,7 +70,10 @@ func _ready() -> void:
 	add_child(_menu)
 	_menu.play_pressed.connect(func() -> void: _iris.wipe(start_race))
 	_menu.debug_pressed.connect(func() -> void: _debug.open(false))
-	_menu.look_changed.connect(_wear_my_look)
+	_menu.look_changed.connect(_stage.show_home)
+	_menu.page_changed.connect(_show_menu_page)
+	_menu.sound.connect(func(what: StringName, pitch: float) -> void: _sfx.play(what, 0.8, pitch))
+	_menu.open_toolbox = _stage.open_toolbox
 	_debug = DebugPanel.new()
 	add_child(_debug)
 	_debug.give_item.connect(func(kind: int) -> void: sim.give_item(0, kind))
@@ -77,6 +81,11 @@ func _ready() -> void:
 	_debug.go_menu.connect(open_menu)
 	_debug.skip_to_end.connect(_skip_to_end)
 	_debug.attack_me.connect(_attack_me)
+	_debug.unlock_all.connect(SaveData.unlock_all)
+	_debug.lock_all.connect(SaveData.start_over)
+	_debug.closed.connect(func() -> void:
+		if in_menu:
+			_menu.refresh())
 	sim.happened.connect(_on_happened)
 	for i in MAX_RACERS:
 		var kart: Kart = KART.instantiate()
@@ -93,10 +102,16 @@ func open_menu() -> void:
 	on_podium = false
 	_track.build(Tuning.num("race_length")) # Ready before you press Play.
 	_menu.visible = true
-	_menu.refresh()
 	_hud.visible = false
 	_show_road(false)
-	_stage.show_home(SaveData.my_look())
+	_menu.go_to(Menu.Page.HOME)
+
+
+func _show_menu_page(page: Menu.Page) -> void:
+	if page == Menu.Page.SHOP:
+		_stage.show_shop()
+	else:
+		_stage.show_home(SaveData.my_look())
 
 
 func start_race() -> void:
@@ -120,7 +135,12 @@ func show_podium() -> void:
 		looks.append(_looks[r.id])
 	_show_road(false)
 	_stage.show_podium(looks, mine)
-	_hud.show_finish(mine + 1, sim.racers[0].finish_time, _coins.picked)
+	var prize := SaveData.PLACE_COINS[mini(mine, 5)] if looks.size() > 1 else 5
+	SaveData.coins += prize
+	var old_xp := SaveData.xp
+	SaveData.add_race_xp(looks.size() - 1 - mine, _clean_rows)
+	SaveData.save()
+	_hud.show_finish(mine + 1, sim.racers[0].finish_time, _coins.picked + prize, old_xp)
 	_sfx.play(&"fanfare" if mine < 3 else &"womp")
 	_party_in = 0.0
 
@@ -134,8 +154,6 @@ func _show_road(on: bool) -> void:
 
 func _wear_my_look() -> void:
 	_wear(0, SaveData.my_look())
-	if in_menu:
-		_stage.show_home(SaveData.my_look())
 
 
 func _wear(id: int, look: Dictionary) -> void:
@@ -172,7 +190,9 @@ func _new_race() -> void:
 			_wear(i, looks[i - 1])
 		if i < count:
 			_karts[i].reset(sim.racers[i])
+			sim.racers[i].perks = Perks.of(_looks[i])
 	_count_shown = 4
+	_clean_rows = 0
 	_since_finish = 0.0
 	_hud.reset()
 
@@ -229,7 +249,10 @@ func _show_countdown(was_running: bool) -> void:
 func _process(dt: float) -> void:
 	_clock += dt
 	if in_menu:
-		_stage.film_home(_camera, _menu.in_shop(), _clock, dt)
+		if _menu.page == Menu.Page.SHOP:
+			_stage.film_shop(_camera, _clock)
+		else:
+			_stage.film_home(_camera, _menu.page == Menu.Page.GARAGE, _clock, dt)
 		return
 	if on_podium:
 		_stage.film_podium(_camera, dt)
@@ -378,8 +401,10 @@ func _listen_to_traffic(me: RacerState) -> void:
 			_camera.shake(0.22 if f.drive < 0 else 0.1)
 
 
-func _on_coin(at: Vector3) -> void:
-	SaveData.coins += 1
+func _on_coin(at: Vector3, worth: int) -> void:
+	SaveData.coins += worth
+	if worth > 1:
+		_fx.stars(at)
 	_sfx.play(&"coin", 0.7, 1.0 + minf(_coins.picked % 8, 7) * 0.05)
 	_fx.sparkle(at)
 
@@ -545,6 +570,9 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_sfx.play(&"smash", loud)
 			if mine:
 				_camera.shake(0.4)
+		&"immune": # Their gear shrugs it off.
+			_sfx.play(&"ting", loud, 1.4)
+			_fx.boost_ring(kart.global_transform, Palette.LIME)
 		&"blocked":
 			_fx.stars(at)
 			_sfx.play(&"ting", loud)

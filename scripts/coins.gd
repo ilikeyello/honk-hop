@@ -3,12 +3,14 @@ extends Node3D
 ## Coins for THIS player only. They are not part of RaceSim, so in an online
 ## race everyone sees and collects their own, and nobody can steal yours.
 
-signal collected(at: Vector3)
+signal collected(at: Vector3, worth: int)
 
 const REACH := 1.0
 const SHOW_AHEAD := 110.0
 
 var picked := 0
+
+var _streak := 0
 
 var _track: Track
 var _coins: Array[Vector3] = [] # x = distance, y = lane, z = height. Sorted by distance.
@@ -31,6 +33,7 @@ func _ready() -> void:
 func place(track: Track, features: Array[TrackFeature]) -> void:
 	_track = track
 	picked = 0
+	_streak = 0
 	_coins.clear()
 	var rows := {}
 	var pieces := {}
@@ -111,8 +114,10 @@ func update(me: RacerState, clock: float, dt: float) -> void:
 		var near := absf(gap) < 1.6 and absf(c.y - me.lane_index) < 0.4
 		if near and (lifts or absf(c.z - 0.7 - me.height) < REACH) and me.finish_time < 0.0:
 			_taken[i] = true
-			picked += 1
-			collected.emit(where.origin)
+			_streak += 1
+			var worth := 2 if me.perks.coins and _streak % 4 == 0 else 1
+			picked += worth
+			collected.emit(where.origin, worth)
 			continue
 		where.basis = where.basis * spin
 		_mm.set_instance_transform(shown, where)

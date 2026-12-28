@@ -22,6 +22,41 @@ static func make(model: String, colors := {}) -> Node3D:
 	return node
 
 
+## A racer's car: body, paint and wheels. `look` comes from Catalog.look().
+static func car(look: Dictionary) -> Node3D:
+	var node := make(look.car, look)
+	if look.wheels == "wheel_classic":
+		return node
+	for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
+		var old: MeshInstance3D = node.get_node(part)
+		var size := old.mesh.get_aabb().size
+		var tyre := MeshInstance3D.new()
+		tyre.mesh = mesh(look.wheels)
+		tyre.scale = Vector3(size.x / 0.5, size.y / 0.8, size.z / 0.8) # Same size as the normal ones.
+		old.mesh = null
+		old.add_child(tyre)
+	return node
+
+
+## Where a crown sits, measured from the chin.
+const HEAD_TOPS := { "driver_rookie": 0.82, "driver_chef": 1.24, "driver_viking": 0.95, "driver_froggy": 0.86, "driver_robo": 0.72, "driver_astro": 0.86 }
+
+
+## A driver in their style. `standing` = out of the car, with arms and legs.
+static func driver(look: Dictionary, standing := false) -> Node3D:
+	var style := Catalog.find(look.style)
+	var node := make(look.driver.replace("driver_", "stand_") if standing else look.driver, style.get("colors", {}))
+	for extra: String in style.get("extras", []):
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh("extra_" + extra)
+		node.get_node("Torso" if extra == "cape" else "Head").add_child(mi)
+		if extra == "crown":
+			mi.position.y = HEAD_TOPS[look.driver]
+		elif extra == "cape" and standing:
+			mi.position.y = 0.15
+	return node
+
+
 ## The whole model as one mesh, for scenery that gets copied many times.
 static func mesh(model: String, colors := {}) -> ArrayMesh:
 	var key := [model, "", _paint_key(colors)]
@@ -37,8 +72,8 @@ static func mesh(model: String, colors := {}) -> ArrayMesh:
 
 static func _paint_key(colors: Dictionary) -> String:
 	var key := ""
-	for slot: String in ["Paint", "Trim", "Wall", "Awning"]:
-		if colors.has(slot):
+	for slot: String in colors:
+		if colors[slot] is Color:
 			key += slot + (colors[slot] as Color).to_html()
 	return key
 
