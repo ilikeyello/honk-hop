@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dag88qqy3y8nq"
-path="res://.godot/imported/wheel_bouncy_5.glb-e5743fdf677089de811b223ab748667c.scn"
+uid="uid://nwdd4adf23uq"
+path="res://.godot/imported/wheel_bouncy.glb-a19eedc0505f5b22dce504fcaf96cda8.scn"
 
 [deps]
 
-source_file="res://art/models/wheel_bouncy_5.glb"
-dest_files=["res://.godot/imported/wheel_bouncy_5.glb-e5743fdf677089de811b223ab748667c.scn"]
+source_file="res://art/models/wheel_bouncy.glb"
+dest_files=["res://.godot/imported/wheel_bouncy.glb-a19eedc0505f5b22dce504fcaf96cda8.scn"]
 
 [params]
 

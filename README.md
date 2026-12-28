@@ -1,6 +1,6 @@
 # Honk Hop Racers
 
-A silly voxel 3-lane kart racer for phones, made in Godot 4.7.
+A silly low-poly 3-lane kart racer for phones, made in Godot 4.7.
 
 **Play it:** https://ilikeyello.github.io/honk-hop/
 
@@ -30,16 +30,3 @@ Add or change unlocks in `scripts/catalog.gd`: every car body, wheel, paint, dri
 
 - `main`: the project
 - `gh-pages`: the web version that the play link shows
-
-## Art rules
-
-Everything is made of blocks on one grid. `tools/blender/voxels.py` only knows how to
-place blocks, so new models follow these rules by themselves:
-
-1. 1 voxel = 1 Blender unit = 0.2 m in the game (`Models.VOXEL`), for cars, people and houses alike.
-2. Only straight blocks. No bevels, no smooth shading, no turned pieces.
-3. Flat colors from `art/palette.gd`, roughness 0.85, specular 0.1.
-4. People are 16 to 18 voxels tall, with an 8 x 8 x 8 head.
-5. Race cars are 14 wide (almost a whole lane), 24 to 28 long, with bodies 6 to 9 tall.
-   Wheels are 3 wide and 5, 6 or 8 across, with the corners cut off so they look round.
-   The driver's full-size head and shoulders stick out on top.

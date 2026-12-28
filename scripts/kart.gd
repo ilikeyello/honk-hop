@@ -20,11 +20,8 @@ var _magnet: Node3D
 var _paint: Node3D
 var _wind: SpeedFx
 var _rush := 0.0        # 0..1, how hard the car is boosting.
-var _tucked := 0.0
 var _tuck := 0.0        # 0..1, how deep it sits in somebody's slipstream.
 var _shadow: MeshInstance3D
-var _ghost: ShaderMaterial
-var _faded := 0.0      # 1 = see-through, because it's in front of your view.
 
 var _lane_tween: Tween
 var _lane_target := 0
@@ -43,15 +40,15 @@ func _ready() -> void:
 	_build_effects()
 
 	_stars = Node3D.new()
-	_stars.position.y = 3.6
+	_stars.position.y = 2.5
 	_rig.add_child(_stars)
-	for i in 4:
-		var s := Fx.star_mesh(Palette.YELLOW if i % 2 == 0 else Palette.WHITE).node(Palette.bright())
-		s.position = Vector3(cos(TAU * i / 4.0), 0, sin(TAU * i / 4.0)) * 1.3
+	for i in 5:
+		var s := LowPoly.new().star(0.3, 0.09, Palette.YELLOW if i % 2 == 0 else Palette.WHITE).node(Palette.bright())
+		s.position = Vector3(cos(TAU * i / 5.0), 0, sin(TAU * i / 5.0)) * 0.95
 		_stars.add_child(s)
 	_stars.visible = false
 
-	_shadow = Blocks.new().box(Vector3.ZERO, Vector3(2.8, 0.01, 4.8), Palette.INK).node(Palette.shadow())
+	_shadow = LowPoly.new().tube(Vector3.ZERO, 0.95, 0.95, 0.01, 12, Palette.INK).node(Palette.shadow())
 	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_shadow)
 
@@ -70,7 +67,6 @@ func dress(look: Dictionary) -> void:
 	_car.add_child(_driver)
 	_head = _driver.get_node("Head")
 	_wheels.clear()
-	_faded = 0.01 # Makes the next fade() start clean with the new meshes.
 	for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
 		_wheels.append(_car.get_node(part))
 
@@ -108,22 +104,6 @@ func draw_state(s: RacerState, track: Track, tick_fraction: float, rival: float,
 	_shadow.position.y = 0.05 - h
 	_shadow.scale = Vector3.ONE * clampf(1.0 - h * 0.12, 0.5, 1.0)
 	_shadow.visible = h > 0.25
-
-
-## A rival between you and the camera turns see-through, so you can always see
-## your own car.
-func fade(in_the_way: bool, dt: float) -> void:
-	var before := _faded
-	_faded = move_toward(_faded, 1.0 if in_the_way else 0.0, dt * 6.0)
-	if is_equal_approx(before, _faded):
-		return
-	if _ghost == null:
-		_ghost = Palette.ghost()
-	_ghost.set_shader_parameter(&"keep", lerpf(1.0, 0.2, _faded))
-	var cover: Material = _ghost if _faded > 0.0 else null
-	for mi: MeshInstance3D in _rig.find_children("*", "MeshInstance3D", true, false):
-		mi.material_override = cover
-	_wind.transparency_scale = 1.0 - _faded
 
 
 # --- Reactions, called by game.gd ------------------------------------------------
@@ -213,22 +193,20 @@ func _animate_rig(s: RacerState, dt: float) -> void:
 	var shiver := sin(_clock * 45.0) * (0.012 + 0.03 * _tuck + 0.015 * _rush)
 	_rig.rotation = Vector3(pitch, yaw, -_lean + shiver + roll)
 	_rig.position.y = absf(sin(_clock * 14.0)) * 0.04
-	# Ducking: the driver slides down into the car.
-	_tucked = lerpf(_tucked, 1.0 if s.state == RacerState.State.DUCK else 0.0, 1.0 - exp(-30.0 * dt))
 	if _wobble > 0.0:
 		_wobble = maxf(0.0, _wobble - dt * 1.5)
 		_rig.rotation.z += sin(_wobble * 24.0) * 0.3 * _wobble
 		_rig.rotation.x += cos(_wobble * 19.0) * 0.1 * _wobble
 	if s.effects & RacerState.Effect.SPRINGS:
-		_rig.position.y += 0.4
+		_rig.position.y += 0.34
 	if s.effects & 1: # Barrel roll as the rocket starts and stops.
 		_rig.rotation.z += sin(_clock * 6.0) * 0.15
 
 
 func _animate_bits(s: RacerState, dt: float) -> void:
-	_roll -= s.speed * dt * 0.5
-	for wheel in _wheels: # Block wheels turn in quarter steps, so they stay on the grid.
-		wheel.basis = Basis(Vector3.RIGHT, floorf(_roll) * PI * 0.5)
+	_roll -= s.speed * dt / 0.5
+	for i in _wheels.size():
+		_wheels[i].basis = Basis(Vector3.BACK, sin(_clock * 13.0 + i * 1.9) * 0.1) * Basis(Vector3.RIGHT, _roll)
 
 	var crashed := s.state == RacerState.State.FLAT
 	var spinning := s.state == RacerState.State.SPIN
@@ -241,7 +219,7 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 		turn = -1.0
 	_head.rotation = Vector3(sin(_clock * 11.0) * 0.05 + 0.3 * _rush - 0.3 * _tuck, turn, sin(_clock * 8.0) * 0.07 + _lean * 0.6)
 	var seat: Vector3 = _car.get_node("Seat").position
-	_driver.position = seat + Vector3.UP * (absf(sin(_crash_progress(s) * PI * 2.0)) * 0.5 if crashed else -0.8 * _tucked)
+	_driver.position = seat + Vector3.UP * (absf(sin(_crash_progress(s) * PI * 2.0)) * 0.5 if crashed else 0.0)
 	_stars.visible = crashed
 	_stars.scale = Vector3.ONE / _rig.scale
 	_stars.rotation.y = _clock * 6.0
@@ -250,7 +228,7 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 	_springs.visible = s.effects & RacerState.Effect.SPRINGS
 	_springs.scale.y = 1.0 if s.grounded else 1.0 + clampf(s.vertical_speed * 0.05, 0.0, 0.7)
 	_magnet.visible = s.effects & RacerState.Effect.MAGNET
-	_magnet.position.y = 3.7 + sin(_clock * 5.0) * 0.1
+	_magnet.position.y = 2.75 + sin(_clock * 5.0) * 0.1
 	_magnet.rotation.y = sin(_clock * 3.0) * 0.5
 	_paint.visible = s.effects & RacerState.Effect.PAINT
 	_bubble.scale = Vector3.ONE * (1.0 + 0.04 * sin(_clock * 8.0))
@@ -262,42 +240,42 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 
 func _build_effects() -> void:
 	_flames = Node3D.new()
-	_flames.position = Vector3(0, 0.6, 2.6)
-	var f := Blocks.new()
-	for s: float in [-0.5, 0.5]:
-		f.box(Vector3(s, 0, 0.2), Vector3(0.4, 0.4, 0.4), Palette.YELLOW)
-		f.box(Vector3(s, 0, 0.6), Vector3(0.4, 0.4, 0.4), Palette.ORANGE)
-		f.box(Vector3(s, 0, 0.9), Vector3(0.2, 0.2, 0.2), Palette.RED)
+	_flames.position = Vector3(0, 0.5, 1.2)
+	var f := LowPoly.new()
+	var back := Basis(Vector3.RIGHT, PI * 0.5)
+	for s: float in [-0.22, 0.22]:
+		f.tube(Vector3(s, 0, 0.5), 0.17, 0.0, 1.0, 6, Palette.ORANGE, back)
+		f.tube(Vector3(s, 0.05, 0.36), 0.13, 0.0, 0.75, 6, Palette.YELLOW, back)
 	_flames.add_child(f.node(Palette.bright()))
 	_rig.add_child(_flames)
 
 	_rocket = Models.make("rocket")
-	_rocket.position.y = -0.3
+	_rocket.position = Vector3(0, 0.1, 0)
+	_rocket.scale = Vector3.ONE * 1.25
 	_rig.add_child(_rocket)
 
-	_bubble = Blocks.new().cubes(Blocks.blob(Vector3i(20, 20, 32), Palette.GLOW), Models.VOXEL, Vector3(0.5, 7.5, 0.5)).node(Palette.bubble())
+	_bubble = LowPoly.new().ball(Vector3(0, 0.85, 0), Vector3(1.45, 1.35, 1.9), Palette.GLOW, 12, 8).node(Palette.bubble())
 	_bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rig.add_child(_bubble)
 
 	_springs = Node3D.new()
 	_rig.add_child(_springs)
-	for x: float in [-1.1, 1.1]:
-		for z: float in [-1.4, 1.4]:
-			var coil := MeshInstance3D.new()
-			coil.mesh = Models.mesh("spring_small")
-			coil.position = Vector3(x, -0.4, z)
-			_springs.add_child(coil)
+	for at: Vector3 in [Vector3(-0.8, -0.18, -0.9), Vector3(0.8, -0.18, -0.9), Vector3(-0.8, -0.18, 0.9), Vector3(0.8, -0.18, 0.9)]:
+		var coil := MeshInstance3D.new()
+		coil.mesh = Models.mesh("spring")
+		coil.position = at
+		coil.scale = Vector3(0.62, 0.42, 0.62)
+		_springs.add_child(coil)
 
-	_magnet = Models.make("magnet_small")
+	_magnet = Models.make("magnet")
 	_rig.add_child(_magnet)
 
 	_paint = Node3D.new()
 	_rig.add_child(_paint)
-	var blobs := Blocks.new()
-	blobs.box(Vector3(0, 3.1, 0), Vector3(1.4, 0.2, 1.4), Palette.PURPLE)
-	blobs.box(Vector3(0.8, 2.6, 0.2), Vector3(0.2, 1.0, 0.6), Palette.PURPLE)
-	blobs.box(Vector3(-0.3, 2.4, 0.9), Vector3(0.8, 1.0, 0.2), Palette.LIME)
-	blobs.box(Vector3(0.2, 1.7, 1.6), Vector3(1.4, 0.2, 0.8), Palette.PINK)
+	var blobs := LowPoly.new()
+	blobs.ball(Vector3(0.12, 1.75, 0.0), Vector3(0.5, 0.2, 0.5), Palette.PURPLE, 8, 5)
+	blobs.ball(Vector3(-0.3, 1.45, 0.25), Vector3(0.22, 0.32, 0.2), Palette.LIME, 7, 5)
+	blobs.ball(Vector3(0.3, 0.95, 0.75), Vector3(0.34, 0.14, 0.3), Palette.PINK, 7, 5)
 	_paint.add_child(blobs.node())
 
 	_wind = SpeedFx.new()

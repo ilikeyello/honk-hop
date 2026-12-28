@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://b8teex2og5hjr"
-path="res://.godot/imported/wheel_classic_6.glb-e647efa5cc35d7f4a149ceedcc7d2945.scn"
+uid="uid://bbuu3m8lfeetv"
+path="res://.godot/imported/wheel_offroad.glb-a6b549078d182213006c891a968aa8ea.scn"
 
 [deps]
 
-source_file="res://art/models/wheel_classic_6.glb"
-dest_files=["res://.godot/imported/wheel_classic_6.glb-e647efa5cc35d7f4a149ceedcc7d2945.scn"]
+source_file="res://art/models/wheel_offroad.glb"
+dest_files=["res://.godot/imported/wheel_offroad.glb-a6b549078d182213006c891a968aa8ea.scn"]
 
 [params]
 

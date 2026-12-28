@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bg847ix2k3cjp"
-path="res://.godot/imported/wheel_classic_5.glb-f834a8fdacb9fa022fda64ecdcfe3bf6.scn"
+uid="uid://dpngee4mxlthr"
+path="res://.godot/imported/wheel_neon.glb-f6be0096ca74bc865fed2c25d7c7e98b.scn"
 
 [deps]
 
-source_file="res://art/models/wheel_classic_5.glb"
-dest_files=["res://.godot/imported/wheel_classic_5.glb-f834a8fdacb9fa022fda64ecdcfe3bf6.scn"]
+source_file="res://art/models/wheel_neon.glb"
+dest_files=["res://.godot/imported/wheel_neon.glb-f6be0096ca74bc865fed2c25d7c7e98b.scn"]
 
 [params]
 

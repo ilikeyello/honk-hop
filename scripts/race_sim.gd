@@ -22,7 +22,7 @@ const SPIN_BRAKE := 25.0
 
 const KNOCKED_TIME := 2.0   ## How long a crashed-into obstacle is gone.
 
-const GRID_GAP := 3.6       ## Staggered start: metres between grid spots.
+const GRID_GAP := 3.2       ## Staggered start: metres between grid spots.
 const RAMP_BOOST := 1.0
 const RAMP_BOOST_SPEED := 1.3 ## Times normal speed.
 const RAMP_LATE := 0.08     ## Still counts this long after leaving the ramp.
@@ -34,11 +34,10 @@ const JUMP_SNAP := 1.35     ## A plain jump is this much heavier: same height, l
 const REMEMBER := 0.3       ## Seconds a swipe is remembered, so it can fire on landing.
 const LATE_JUMP := 0.1      ## You can still jump this long after rolling off a roof.
 
-const NOSE := 1.0            ## How far in front of its middle a car hits things. Kinder than it looks.
-const KART_LENGTH := 4.8
-const SHOVE_REACH := 4.0
-const DRAFT_NEAR := 4.4
-const DRAFT_FAR := 12.5
+const KART_LENGTH := 2.8
+const SHOVE_REACH := 2.6
+const DRAFT_NEAR := 2.4
+const DRAFT_FAR := 10.0
 const DRAFT_FILL_TIME := 1.0
 
 # Rubber band: only helps whoever is behind. A good leader is never slowed down.
@@ -534,7 +533,7 @@ func gap_to(f: TrackFeature, r: RacerState) -> float:
 
 ## Metres until the racer touches the front of it.
 func front_gap(f: TrackFeature, r: RacerState) -> float:
-	return gap_to(f, r) - f.half_length - NOSE
+	return gap_to(f, r) - f.half_length - 0.8
 
 
 ## Traffic pulls away when the first racer comes near.
@@ -564,7 +563,7 @@ func _wake_surprises(dt: float) -> void:
 
 func _touch_features(r: RacerState) -> void:
 	for f: TrackFeature in _near.duplicate():
-		if f.lane != r.lane_index or absf(gap_to(f, r)) > f.half_length + NOSE or f.is_gone(time) or not f.is_active():
+		if f.lane != r.lane_index or absf(gap_to(f, r)) > f.half_length + 0.8 or f.is_gone(time) or not f.is_active():
 			continue
 		if time - r.touched.get(f.id, -10.0) < 1.5:
 			continue
@@ -874,12 +873,12 @@ func _meet(a: RacerState, b: RacerState) -> void:
 	var gap := b.track_distance - a.track_distance
 	var drop := a.height - b.height
 	if a.rocket_time > 0.0 or b.rocket_time > 0.0:
-		if a.rocket_time > 0.0 and absf(gap) < 4.0 and absf(drop) < 4.5 and _try_stun(b, RacerState.State.FLAT, CRASH_TIME):
+		if a.rocket_time > 0.0 and absf(gap) < 2.4 and absf(drop) < 4.5 and _try_stun(b, RacerState.State.FLAT, CRASH_TIME):
 			happened.emit(&"punched", b.id, a.id)
 		return
 
 	# Coming down on a rival. The window reaches forward to be generous.
-	if not a.grounded and a.vertical_speed < 0.0 and not a.is_stunned() and gap > -2.4 and gap < 5.2:
+	if not a.grounded and a.vertical_speed < 0.0 and not a.is_stunned() and gap > -1.6 and gap < 4.0:
 		if a.state == RacerState.State.SLAM:
 			if drop > -0.4 and drop < 1.8: # Swiped down on them: squashed!
 				_launch(a, HEAD_BOUNCE)

@@ -13,7 +13,7 @@ enum Kind {
 }
 enum Solve { NONE, JUMP, EITHER, DUCK, AROUND }
 
-const LANE_WIDTH := 3.2
+const LANE_WIDTH := 2.8
 
 ## A plain ramp: drive up, fall off the end.
 const RAMP_LENGTH := 8.0
@@ -23,7 +23,7 @@ const RAMP_ZONE := 4.0
 
 ## Traffic you can drive on top of. A normal jump reaches a car roof.
 ## A bus roof needs a perfect ramp launch.
-const ROOFS := { Kind.CAR: 1.6, Kind.BUS: 2.8 }
+const ROOFS := { Kind.CAR: 1.45, Kind.BUS: 2.9 }
 
 ## Coming down on top of something is never a crash. How far below the top
 ## (in metres) still counts as "on top" while you're falling.
@@ -37,16 +37,16 @@ const START_AHEAD := 45.0
 const DRIVE_DISTANCE := 62.0
 
 const HALF_LENGTHS := {
-	Kind.CONES: 0.45, Kind.BARRICADE: 0.25, Kind.BARREL: 0.6, Kind.BOOM: 0.2, Kind.BOXES: 0.45, Kind.OIL: 0.9,
-	Kind.PIPE: 0.2, Kind.SIGN: 0.2, Kind.CLOSED: 0.3, Kind.DUMPSTER: 0.8, Kind.BOLLARDS: 0.3,
-	Kind.CAR: 2.7, Kind.BUS: 6.0,
+	Kind.CONES: 0.4, Kind.BARRICADE: 0.25, Kind.BARREL: 0.6, Kind.BOOM: 0.2, Kind.BOXES: 0.45, Kind.OIL: 0.9,
+	Kind.PIPE: 0.2, Kind.SIGN: 0.2, Kind.CLOSED: 0.3, Kind.DUMPSTER: 0.7, Kind.BOLLARDS: 0.3,
+	Kind.CAR: 2.15, Kind.BUS: 6.0,
 	Kind.PAD: 1.6, Kind.RAMP: RAMP_LENGTH / 2.0, Kind.ITEM: 0.5, Kind.SPILL: 0.8,
 }
 ## You clear it when your wheels are at least this high.
 const CLEAR_HEIGHTS := {
 	Kind.CONES: 0.8, Kind.BARRICADE: 0.85, Kind.BARREL: 1.05, Kind.BOOM: 0.75, Kind.BOXES: 0.9, Kind.OIL: 0.15,
-	Kind.PIPE: 1.3, Kind.SIGN: 3.4, Kind.CLOSED: 2.1, Kind.DUMPSTER: 2.0, Kind.BOLLARDS: 2.0,
-	Kind.CAR: 1.6, Kind.BUS: 2.8, Kind.SPILL: 0.15,
+	Kind.PIPE: 1.25, Kind.SIGN: 3.4, Kind.CLOSED: 2.3, Kind.DUMPSTER: 2.0, Kind.BOLLARDS: 2.0,
+	Kind.CAR: 1.45, Kind.BUS: 2.9, Kind.SPILL: 0.15,
 }
 const SOLVES := {
 	Kind.CONES: Solve.JUMP, Kind.BARRICADE: Solve.JUMP, Kind.BARREL: Solve.JUMP, Kind.BOOM: Solve.JUMP,

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://brmdb7g3gvmii"
-path="res://.godot/imported/wheel_flame_6.glb-817415b0e86c2aa38a2ee83196caed3b.scn"
+uid="uid://dc5wjh2864d7b"
+path="res://.godot/imported/wheel_slick.glb-1d750bfb534210cbd3d26a3961d4dd13.scn"
 
 [deps]
 
-source_file="res://art/models/wheel_flame_6.glb"
-dest_files=["res://.godot/imported/wheel_flame_6.glb-817415b0e86c2aa38a2ee83196caed3b.scn"]
+source_file="res://art/models/wheel_slick.glb"
+dest_files=["res://.godot/imported/wheel_slick.glb-1d750bfb534210cbd3d26a3961d4dd13.scn"]
 
 [params]
 

@@ -266,9 +266,6 @@ func _process(dt: float) -> void:
 		var r := sim.racers[i]
 		var pace := (sim.speed_bonus(r) - 1.0) / maxf(Tuning.num("dodge_bonus"), 0.01)
 		_karts[i].draw_state(r, _track, t, _rival_ahead(r), pace, dt)
-		var behind := sim.racers[0].track_distance - r.track_distance
-		_karts[i].fade(i > 0 and behind > 1.5 and behind < 14.0 and sim.racers[0].finish_time < 0.0 \
-				and absf(_karts[i].lane_visual - _karts[0].lane_visual) < 0.8, dt)
 		if r.grounded and r.effects & RacerState.Effect.BOOST:
 			_trail.burn(i, r.track_distance, _karts[i].global_transform)
 	_track.animate(sim.time)
@@ -329,13 +326,13 @@ func _draw_attacks(t: float) -> void:
 		var there := lerpf(target.prev_distance, target.track_distance, t)
 		var x := (float(a.aim) if a.dodged else _karts[a.target].lane_visual) * Track.LANE_WIDTH # Dodged = flies on in the old lane.
 		var from_x := _karts[a.owner].lane_visual * Track.LANE_WIDTH
-		var height := target.height + 1.4
-		var size := 1.0
+		var height := target.height + 0.9
+		var size := 1.5
 		var model: Node3D = _flying[a.id]
 		match a.kind:
 			Items.Kind.DRONE: # Flies in high, then hangs over its victim.
 				height += lerpf(7.0, 2.2, smoothstep(0.0, 0.8, k)) + sin(_clock * 6.0) * 0.12
-				size = 1.2
+				size = 1.7
 			Items.Kind.PAINT: # A big lob.
 				height += sin(k * PI) * 6.0
 		model.transform = _track.sample(lerpf(a.from, there, k), lerpf(from_x, x, smoothstep(0.0, 0.6, k)), height).scaled_local(Vector3.ONE * size)
@@ -358,7 +355,7 @@ func _aim(me: RacerState) -> void:
 		return
 	var targets := sim.targets_of(0, me.item)
 	for id in targets:
-		var at := _karts[id].global_position + Vector3.UP * 1.6
+		var at := _karts[id].global_position + Vector3.UP * 0.9
 		if _camera.is_position_behind(at):
 			continue
 		var mark := LockOn.Mark.new()
@@ -606,7 +603,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 
 ## Shows on the target itself if your attack worked.
 func _mark_result(id: int, hit: bool) -> void:
-	var at := _karts[id].global_position + Vector3.UP * 1.6
+	var at := _karts[id].global_position + Vector3.UP * 0.9
 	if not _camera.is_position_behind(at):
 		_hud.lock_on.result(_camera.unproject_position(at), hit)
 

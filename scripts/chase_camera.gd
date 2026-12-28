@@ -47,14 +47,14 @@ func follow(track: Track, distance: float, lane: float, height: float, boosting:
 		var k := smoothstep(0.0, 1.0, intro)
 		var pack := track.sample(distance + 4.0)
 		var angle := lerpf(-0.45, -PI, k)
-		var orbit := pack * Vector3(sin(angle) * 4.4, lerpf(5.0, up + 1.0, k) + 3.0 * sin(k * PI), -cos(angle) * 18.0)
+		var orbit := pack * Vector3(sin(angle) * 9.0, lerpf(2.4, up + 1.0, k), -cos(angle) * 9.5)
 		var blend := smoothstep(0.65, 1.0, intro)
 		eye = orbit.lerp(eye, blend)
-		target = (pack * Vector3(0, 1.6, 0)).lerp(target, blend)
+		target = (pack * Vector3(0, 1.0, 0)).lerp(target, blend)
 	elif outro > 0.0:
 		var k := smoothstep(0.0, 1.6, outro)
 		var angle := lerpf(PI, 0.0, k) + maxf(0.0, outro - 1.6) * 0.35
-		var orbit := kart_frame * Vector3(sin(angle) * 9.5, 4.2, -cos(angle) * 9.5)
+		var orbit := kart_frame * Vector3(sin(angle) * 6.0, 2.6, -cos(angle) * 6.0)
 		var look := kart_frame * Vector3(0, -2.4, 0)
 		eye = eye.lerp(orbit, smoothstep(0.0, 0.7, outro))
 		target = target.lerp(look, smoothstep(0.0, 0.7, outro))

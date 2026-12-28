@@ -2,8 +2,8 @@ class_name Tuning
 ## Every number and switch you can change from the Debug screen, in one place.
 ## Add a line to SLIDERS or SWITCHES and it shows up in the Debug screen by itself.
 
-const FILE := "user://debug_settings_v6.cfg"
-const OLD_FILE := "user://debug_settings_v5.cfg"
+const FILE := "user://debug_settings_v5.cfg"
+const OLD_FILE := "user://debug_settings_v4.cfg"
 
 ## key: [label, default, smallest, biggest, step]
 const SLIDERS := {
@@ -21,8 +21,8 @@ const SLIDERS := {
 	"obstacles": ["Obstacle amount *", 1.0, 0.0, 2.0, 0.1],
 	"traffic_speed": ["Traffic speed", 8.0, 2.0, 16.0, 0.5],
 	"dodge_window": ["Time to dodge an attack", 0.4, 0.15, 1.0, 0.05],
-	"camera_height": ["Camera height", 7.0, 2.0, 12.0, 0.2],
-	"camera_back": ["Camera distance", 10.4, 4.0, 16.0, 0.2],
+	"camera_height": ["Camera height", 5.4, 2.0, 12.0, 0.2],
+	"camera_back": ["Camera distance", 7.9, 4.0, 16.0, 0.2],
 	"camera_fov": ["Camera zoom out", 54.0, 35.0, 85.0, 1.0],
 }
 
@@ -83,8 +83,8 @@ static func load_saved() -> void:
 	if from_old and file.load(OLD_FILE) != OK:
 		return
 	for key: String in _values:
-		if from_old and key.begins_with("camera"):
-			continue # The cars got bigger, so the camera starts over.
+		if from_old and key in ["race_length", "obstacles"]:
+			continue # These two mean something new now.
 		_values[key] = file.get_value("debug", key, _values[key])
 
 
