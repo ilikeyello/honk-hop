@@ -169,8 +169,8 @@ def oil():
 
 
 def pipe():
-    p = stripes(Vox("Pipe"), -7, 7, -1, 4, 6, "Yellow", "Dark", 2, 2)
-    for z, c in ((0, "Dark"), (1, "Yellow"), (2, "Dark"), (3, "Yellow")):
+    p = stripes(Vox("Pipe"), -7, 7, -1, 5, 7, "Yellow", "Dark", 2, 2)
+    for z, c in ((0, "Dark"), (1, "Yellow"), (2, "Yellow"), (3, "Dark"), (4, "Dark")):
         p.pair(5, 7, -1, 1, z, z + 1, c)
     return [p.pair(4, 7, -2, 2, 0, 1, "Dark")]
 
@@ -228,55 +228,59 @@ def ramp():
 # ---------------------------------------------------------------- Traffic ---
 # You can drive on every roof. Roof heights are in track_feature.gd.
 
-def road_wheels(p, w, ys, n=3):
+def road_wheels(p, w, ys, n=5):
+    """Round wheels, sunk into the body. ys = middle of each pair."""
     for y in ys:
-        for x0, x1 in ((-w, -w + 2), (w - 2, w)):
-            p.box(x0, x1, y, y + n, 0, n, "Tyre")
-        p.pair(w - 1, w, y + 1, y + n - 1, 1, n - 1, "Rim")
+        for i in range(n):
+            for k in range(n):
+                d = ((i + .5 - n / 2) ** 2 + (k + .5 - n / 2) ** 2) ** .5
+                y0 = y - n // 2 + i
+                p.pair(w - 2, w, y0, y0 + 1, k, k + 1, None)
+                if d < n / 2 + .12:
+                    p.pair(w - 2, w, y0, y0 + 1, k, k + 1, "Tyre" if d > n / 2 - 1.05 else "Metal" if d < 1 else "Rim")
     return p
 
 
 def town_car(kind):
-    p = Vox("Car").box(-5, 5, -11, 11, 1, 4, "Paint").box(-5, 5, -11, 11, 1, 2, "Dark")
-    for y in (-8, 5):
-        p.pair(4, 5, y - 1, y + 4, 1, 4, None)
-    road_wheels(p, 5, (-8, 5))
-    p.pair(2, 4, 10, 11, 3, 4, "Lamp").pair(2, 4, -11, -10, 3, 4, "TailLamp").box(-5, 5, 11, 12, 1, 2, "Metal").box(-5, 5, -12, -11, 1, 2, "Metal")
-    back, front = {"van": (-10, 4), "pickup": (-2, 5)}.get(kind, (-7, 4))
-    p.box(-4, 4, back, front, 4, 7, "Paint").box(-4, 4, back, front, 4, 6, "Glass")
-    p.pair(3, 4, back, back + 1, 4, 6, "Paint").pair(3, 4, front - 1, front, 4, 6, "Paint")   # Corner posts.
-    if kind != "pickup":
-        p.pair(3, 4, (back + front) // 2, (back + front) // 2 + 1, 4, 6, "Paint")
+    p = Vox("Car").box(-7, 7, -13, 13, 2, 5, "Paint").box(-7, 7, -13, 13, 1, 2, "Dark").box(-7, 7, -13, 13, 2, 3, "PaintDark")
+    back, front = {"van": (-12, 5), "pickup": (-3, 6)}.get(kind, (-8, 5))
+    # Bumpers, lamps, grille and plates.
+    p.box(-7, 7, 13, 14, 1, 3, "Rim").box(-7, 7, -14, -13, 1, 3, "Rim").pair(4, 7, 13, 14, 3, 5, "Lamp").pair(4, 7, -14, -13, 3, 5, "TailLamp")
+    p.box(-3, 3, 13, 14, 3, 5, "Dark").box(-3, 3, 13, 14, 4, 5, "Rim").box(-2, 2, -14, -13, 3, 4, "White")
+    # Cabin: glass with posts, then the roof.
+    p.box(-6, 6, back, front, 5, 8, "Paint").box(-6, 6, back, front, 5, 7, "Glass").box(-5, 5, back + 1, front - 1, 5, 7, "Paint")
+    mid = (back + front) // 2
+    for y in (back, front - 1) + ((mid,) if kind != "pickup" else ()):
+        p.pair(5, 6, y, y + 1, 5, 7, "Paint")
+    p.pair(7, 8, front - 2, front - 1, 5, 6, "Paint")                                                             # Mirrors.
+    p.pair(6, 7, mid, mid + 1, 3, 5, "PaintDark").pair(6, 7, front - 1, front, 3, 5, "PaintDark").pair(6, 7, mid + 1, mid + 3, 4, 5, "Rim")
     if kind == "pickup":
-        p.pair(4, 5, -11, -2, 4, 5, "Paint").box(-5, 5, -11, -10, 4, 5, "Paint").box(-4, 4, -10, -2, 3, 4, "Dark")
-        crate(crate(p, -4, -7, 4, 3), 1, -9, 4, 3).box(-4, -1, -7, -4, 4, 7, "Wood")
+        p.box(-7, 7, -13, -3, 5, 6, "Paint").box(-5, 5, -12, -3, 3, 6, None).box(-5, 5, -12, -3, 2, 3, "Dark")
+        crate(crate(p, -5, -8, 3, 5), 1, -11, 3, 4)
     if kind == "taxi":
-        p.box(-2, 2, -2, 0, 7, 8, "White")
-        for x in (-5, 4):
-            for y in range(-11, 11):
-                if (x, y, 3) in p.cells:
-                    p.cells[x, y, 3] = "Dark" if y % 2 else "White"
+        p.box(-3, 3, -2, 0, 8, 9, "White").box(-2, 2, -3, -2, 8, 9, "Dark")
+        for x in (-7, 6):
+            for y in range(-13, 13):
+                if (x, y, 4) in p.cells:
+                    p.cells[x, y, 4] = "Dark" if y % 2 else "White"
     if kind == "van":
-        p.pair(1, 2, -9, 2, 7, 8, "Metal")
+        p.pair(3, 4, -11, 3, 8, 9, "Metal").box(-3, 3, -9, -8, 8, 9, "Metal").box(-3, 3, 0, 1, 8, 9, "Metal")
     if kind == "sedan":
-        p.pair(1, 2, 4, 11, 3, 4, "White").pair(1, 2, -11, -7, 3, 4, "White").pair(1, 2, -7, 4, 6, 7, "White")
-    return [p]
+        p.pair(1, 3, 5, 13, 4, 5, "White").pair(1, 3, -13, -8, 4, 5, "White").pair(1, 3, -8, 5, 7, 8, "White")
+    return [road_wheels(p, 7, (-8, 8))]
 
 
 def bus():
-    p = Vox("Bus").shell(-6, 6, -30, 30, 1, 14, "Paint").box(-6, 6, -30, 30, 1, 2, "Dark").box(-6, 6, -30, 30, 5, 6, "Trim")
-    for y in (-21, 17):
-        p.pair(5, 6, y - 1, y + 5, 1, 5, None)
-    road_wheels(p, 6, (-21, 17), 4)
+    p = Vox("Bus").shell(-7, 7, -30, 30, 1, 14, "Paint").box(-7, 7, -30, 30, 1, 2, "Dark").box(-7, 7, -30, 30, 2, 3, "PaintDark").box(-7, 7, -30, 30, 5, 6, "Trim")
     for y in range(-27, 22, 8):
-        p.pair(5, 6, y, y + 6, 7, 12, "Glass")
-    p.pair(5, 6, 23, 28, 3, 12, "Glass").box(-5, 5, 29, 30, 6, 12, "Glass").box(-5, 5, -30, -29, 7, 12, "Glass")
-    p.pair(3, 5, 29, 30, 3, 4, "Lamp").pair(3, 5, -30, -29, 3, 4, "TailLamp").box(-6, 6, 30, 31, 1, 3, "Dark").box(-6, 6, -31, -30, 1, 3, "Dark")
-    p.box(-5, 5, -29, 29, 13, 14, "White")   # Roof you can drive on, with arrows.
+        p.pair(6, 7, y, y + 6, 7, 12, "Glass")
+    p.pair(6, 7, 23, 28, 3, 12, "Glass").pair(6, 7, 25, 26, 3, 12, "Dark").box(-6, 6, 29, 30, 6, 12, "Glass").box(-6, 6, -30, -29, 7, 12, "Glass")
+    p.pair(3, 6, 30, 31, 3, 5, "Lamp").pair(4, 6, -31, -30, 3, 6, "TailLamp").box(-7, 7, 30, 31, 1, 3, "Rim").box(-7, 7, -31, -30, 1, 3, "Rim").box(-2, 2, -31, -30, 4, 5, "White")
+    p.box(-6, 6, -29, 29, 13, 14, "White")   # Roof you can drive on, with arrows.
     for y in range(-26, 24, 12):
-        for k in range(4):
-            p.pair(k, k + 1, y + 4 - k, y + 7 - k, 13, 14, "Paint")
-    return [p]
+        for k in range(5):
+            p.pair(k, k + 1, y + 5 - k, y + 8 - k, 13, 14, "Paint")
+    return [road_wheels(p, 7, (-19, 19), 6)]
 
 
 # ----------------------------------------------------------------- Houses ---

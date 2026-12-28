@@ -40,4 +40,6 @@ place blocks, so new models follow these rules by themselves:
 2. Only straight blocks. No bevels, no smooth shading, no turned pieces.
 3. Flat colors from `art/palette.gd`, roughness 0.85, specular 0.1.
 4. People are 16 to 18 voxels tall, with an 8 x 8 x 8 head.
-5. Race cars are 8 wide, 16 long, 5 to 6 tall, with 3 x 3 x 2 wheels and a 2-voxel helmet.
+5. Race cars are 14 wide (almost a whole lane), 24 to 28 long, with bodies 6 to 9 tall.
+   Wheels are 3 wide and 5, 6 or 8 across, with the corners cut off so they look round.
+   The driver's full-size head and shoulders stick out on top.

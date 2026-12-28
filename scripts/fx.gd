@@ -66,10 +66,10 @@ func shockwave(where: Transform3D, size := 5.0) -> void:
 func boost_ring(where: Transform3D, color: Color) -> void:
 	var ring := Blocks.new().ring(color, Palette.WHITE, true).node(Palette.bright())
 	add_child(ring)
-	ring.global_transform = where.translated_local(Vector3(0, 0.9, -0.6))
+	ring.global_transform = where.translated_local(Vector3(0, 1.4, -0.6))
 	var tween := ring.create_tween()
-	tween.tween_property(ring, "scale", Vector3(1.9, 1.9, 1), 0.24).from(Vector3(0.6, 0.6, 1)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	tween.tween_property(ring, "scale", Vector3(2.1, 2.1, 0.01), 0.06)
+	tween.tween_property(ring, "scale", Vector3(2.8, 2.8, 1), 0.24).from(Vector3(1.0, 1.0, 1)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(ring, "scale", Vector3(3.0, 3.0, 0.01), 0.06)
 	tween.tween_callback(ring.queue_free)
 
 

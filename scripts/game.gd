@@ -84,8 +84,6 @@ func _ready() -> void:
 	_debug.unlock_all.connect(SaveData.unlock_all)
 	_debug.lock_all.connect(SaveData.start_over)
 	_debug.closed.connect(func() -> void:
-		for kart in _karts:
-			kart.redress()
 		if in_menu:
 			_menu.refresh())
 	sim.happened.connect(_on_happened)
@@ -268,6 +266,9 @@ func _process(dt: float) -> void:
 		var r := sim.racers[i]
 		var pace := (sim.speed_bonus(r) - 1.0) / maxf(Tuning.num("dodge_bonus"), 0.01)
 		_karts[i].draw_state(r, _track, t, _rival_ahead(r), pace, dt)
+		var behind := sim.racers[0].track_distance - r.track_distance
+		_karts[i].fade(i > 0 and behind > 1.5 and behind < 14.0 and sim.racers[0].finish_time < 0.0 \
+				and absf(_karts[i].lane_visual - _karts[0].lane_visual) < 0.8, dt)
 		if r.grounded and r.effects & RacerState.Effect.BOOST:
 			_trail.burn(i, r.track_distance, _karts[i].global_transform)
 	_track.animate(sim.time)
@@ -328,7 +329,7 @@ func _draw_attacks(t: float) -> void:
 		var there := lerpf(target.prev_distance, target.track_distance, t)
 		var x := (float(a.aim) if a.dodged else _karts[a.target].lane_visual) * Track.LANE_WIDTH # Dodged = flies on in the old lane.
 		var from_x := _karts[a.owner].lane_visual * Track.LANE_WIDTH
-		var height := target.height + 0.9
+		var height := target.height + 1.4
 		var size := 1.0
 		var model: Node3D = _flying[a.id]
 		match a.kind:
@@ -357,7 +358,7 @@ func _aim(me: RacerState) -> void:
 		return
 	var targets := sim.targets_of(0, me.item)
 	for id in targets:
-		var at := _karts[id].global_position + Vector3.UP * 0.9
+		var at := _karts[id].global_position + Vector3.UP * 1.6
 		if _camera.is_position_behind(at):
 			continue
 		var mark := LockOn.Mark.new()
@@ -605,7 +606,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 
 ## Shows on the target itself if your attack worked.
 func _mark_result(id: int, hit: bool) -> void:
-	var at := _karts[id].global_position + Vector3.UP * 0.9
+	var at := _karts[id].global_position + Vector3.UP * 1.6
 	if not _camera.is_position_behind(at):
 		_hud.lock_on.result(_camera.unproject_position(at), hit)
 

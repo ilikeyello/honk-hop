@@ -43,6 +43,13 @@ static func flat() -> StandardMaterial3D:
 	return _flat
 
 
+## See-through version, for rivals that block your view. One per car.
+static func ghost() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://art/see_through.gdshader")
+	return m
+
+
 ## Unlit version for stars, flames and sparkles.
 static func bright() -> StandardMaterial3D:
 	if _bright == null:
@@ -80,6 +87,7 @@ static func _vertex_painted() -> StandardMaterial3D:
 const BLENDER := {
 	# Repainted per car / driver:
 	"Paint": Color("ee3d3a"),
+	"PaintDark": Color("b82c2b"), ## Always follows Paint (see Models).
 	"Trim": Color("fff3e2"),
 	"Suit": Color("3d6fd6"),
 	"SuitTrim": Color("ffc83d"),

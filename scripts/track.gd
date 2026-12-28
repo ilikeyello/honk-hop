@@ -6,8 +6,8 @@ const LANE_WIDTH := TrackFeature.LANE_WIDTH
 const ROAD_HALF := LANE_WIDTH * 1.5
 const CURB_WIDTH := 0.4
 const CURB_HEIGHT := 0.22
-const SIDEWALK_EDGE := 9.2
-const BUILDING_LINE := 8.8 ## Sideways distance from the middle of the road to the house fronts.
+const SIDEWALK_EDGE := 9.8
+const BUILDING_LINE := 9.4 ## Sideways distance from the middle of the road to the house fronts.
 const RUN_IN := 80.0    ## Road behind the start line.
 const RUN_OUT := 260.0  ## Road after the finish line.
 const CHUNK := 120.0    ## Scenery is built in pieces, so far ones can be skipped.
@@ -120,13 +120,13 @@ func animate(time: float) -> void:
 ## yellow headlights = coming at you, red = driving along with you.
 func _traffic_lights(f: TrackFeature) -> Node3D:
 	var bus := f.kind == _K.BUS
-	var wide := 0.8 if bus else 0.6
-	var up := 0.7
-	var front := -(f.half_length + 0.05)
+	var wide := 0.9 if bus else 1.1
+	var up := 0.8
+	var front := -(f.half_length + 0.15)
 	var m := Blocks.new()
 	for s: float in [-wide, wide]:
-		m.box(Vector3(s, up, front), Vector3(0.4, 0.4, 0.1), Color("fff3a8"))
-		m.box(Vector3(s, up, -front), Vector3(0.4, 0.2, 0.1), Color("ff3030"))
+		m.box(Vector3(s, up, front), Vector3(0.6, 0.4, 0.1), Color("fff3a8"))
+		m.box(Vector3(s, up, -front), Vector3(0.6, 0.4, 0.1), Color("ff3030"))
 	return m.node(Palette.bright())
 
 
@@ -229,10 +229,10 @@ func _build_line(at: float) -> void:
 	var m := Blocks.new()
 	for row in 3:
 		for c in 12:
-			var x := -ROAD_HALF + c * 0.7
+			var x := -ROAD_HALF + c * 0.8
 			var a := sample(at + row * 0.7 - 1.05)
 			var b := sample(at + row * 0.7 - 0.35)
-			_strip(m, a, b, x, x + 0.7, 0.05, Palette.WHITE if (row + c) % 2 == 0 else Palette.INK, a.basis.y)
+			_strip(m, a, b, x, x + 0.8, 0.05, Palette.WHITE if (row + c) % 2 == 0 else Palette.INK, a.basis.y)
 	_world.add_child(m.node())
 
 
@@ -242,8 +242,8 @@ func _strip(m: Blocks, a: Transform3D, b: Transform3D, x0: float, x1: float, y: 
 
 func _build_crosswalk(at: float) -> void:
 	var m := Blocks.new()
-	for i in 9:
-		var x := -ROAD_HALF + 0.55 + i * 0.9
+	for i in 10:
+		var x := -ROAD_HALF + 0.55 + i * 0.93
 		var a := sample(at)
 		_strip(m, a, sample(at + 3.0), x, x + 0.5, 0.035, Palette.CREAM, a.basis.y)
 	_world.add_child(m.node())
@@ -267,7 +267,7 @@ func _build_ground(from: float, to: float) -> void:
 		var row: Array[Vector3] = []
 		for x: float in [-300.0, -130.0, -55.0]: # Flat land far away on the left...
 			row.append(_far_point(i, x))
-		for x: float in [-24.0, -17.0, -12.0, -8.0, -4.8, 4.8, 8.0, 12.0, 17.0, 24.0]:
+		for x: float in [-24.0, -17.0, -12.0, -8.6, -5.4, 5.4, 8.6, 12.0, 17.0, 24.0]:
 			row.append(_ground_point(i, x))
 		for x: float in [55.0, 130.0, 300.0]: # ...and on the right.
 			row.append(_far_point(i, x))
@@ -335,7 +335,7 @@ func remove_feature(feature_id: int) -> void:
 
 func _pad_mesh() -> ArrayMesh:
 	var m := Blocks.new()
-	m.box(Vector3(0, 0.03, 0), Vector3(2.4, 0.06, 3.6), Palette.BLUE)
+	m.box(Vector3(0, 0.03, 0), Vector3(2.8, 0.06, 3.6), Palette.BLUE)
 	for i in 3: # Stepped arrows.
 		for k in 5:
 			for s: float in [-1.0, 1.0]:

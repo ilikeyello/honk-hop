@@ -34,15 +34,15 @@ func _initialize() -> void:
 		var item := Catalog.find(id)
 		var look := Catalog.look("car_formula", "wheel_classic", "red", "driver_rookie")
 		var thing: Node3D
-		var eye := Vector3(-4.6, 4.4, -7.3) # Things face -Z.
-		var at := Vector3(0, 0.5, 0)
+		var eye := Vector3(-6.8, 5.6, -10.8) # Things face -Z.
+		var at := Vector3(0, 0.9, 0)
 		match item.get("kind", ""):
 			"body":
 				look.car = id
 				thing = Models.car(look)
 				if id in ["car_icecream", "car_monster"]:
-					at.y = 1.1
-					eye *= 1.12
+					at.y = 1.4
+					eye *= 1.05
 			"paint":
 				look.Paint = item.Paint
 				look.Trim = item.Trim
@@ -51,11 +51,11 @@ func _initialize() -> void:
 				thing = Node3D.new()
 				var tyre: MeshInstance3D
 				tyre = MeshInstance3D.new()
-				tyre.mesh = Models.mesh(id + "_big") # More voxels to look at.
+				tyre.mesh = Models.wheel(id)
 				tyre.rotation.y = PI * 0.5
 				thing.add_child(tyre)
 				at = Vector3.ZERO
-				eye = Vector3(-1.8, 1.2, -3.0)
+				eye = Vector3(-2.3, 1.6, -3.9)
 			"driver", "style":
 				look.driver = item.get("driver", id)
 				look.style = id if item.kind == "style" else ""

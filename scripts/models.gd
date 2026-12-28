@@ -32,40 +32,31 @@ static func car(look: Dictionary) -> Node3D:
 	var node := make(look.car, look)
 	if look.wheels != "wheel_classic":
 		for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
-			(node.get_node(part) as MeshInstance3D).mesh = mesh(look.wheels + ("_big" if look.car == "car_monster" else ""))
+			var tyre: MeshInstance3D = node.get_node(part)
+			tyre.mesh = wheel(look.wheels, roundi(tyre.mesh.get_aabb().size.y / VOXEL))
 	return node
 
 
-## How many voxels above the chin a crown sits: [standing, in the car].
-const HAT_TOPS := { "driver_rookie": [9, 2], "driver_chef": [11, 3], "driver_viking": [10, 2], "driver_froggy": [10, 3], "driver_robo": [8, 2], "driver_astro": [9, 2] }
+## Wheels come in 5, 6 and 8 voxels high.
+static func wheel(style: String, high := 8) -> ArrayMesh:
+	return mesh("%s_%d" % [style, high])
+
+
+## How many voxels above the chin a crown sits.
+const HAT_TOPS := { "driver_rookie": 9, "driver_chef": 11, "driver_viking": 10, "driver_froggy": 10, "driver_robo": 8, "driver_astro": 9 }
 
 
 ## A driver in their style. `standing` = out of the car, with arms and legs.
-## In the car you see a 2-voxel helmet, or the whole head with the debug switch.
 static func driver(look: Dictionary, standing := false) -> Node3D:
 	var style := Catalog.find(look.style)
-	var whole := standing or Tuning.on("big_heads")
-	var node := make(look.driver.replace("driver_", "stand_") if whole else look.driver, style.get("colors", {}))
-	if whole and not standing:
-		for part: String in ["ArmL", "ArmR", "LegL", "LegR", "Sad", "Torso"]:
-			node.get_node(part).free()
-		var head: Node3D = node.get_node("Head")
-		var smile: Node3D = node.get_node("Happy")
-		smile.reparent(head, false)
-		smile.position = Vector3.ZERO
-		head.position = Vector3.ZERO
-		var body := Node3D.new()
-		body.name = "Torso"
-		node.add_child(body)
+	var node := make(look.driver.replace("driver_", "stand_") if standing else look.driver, style.get("colors", {}))
 	for extra: String in style.get("extras", []):
-		if extra == "cape" and whole and not standing:
-			continue
 		var mi := MeshInstance3D.new()
-		mi.mesh = mesh("extra_" + extra + ("" if whole else "_mini"))
+		mi.mesh = mesh("extra_cape_mini" if extra == "cape" and not standing else "extra_" + extra)
 		mi.scale = Vector3.ONE * 1.03 # Never exactly inside another block.
 		node.get_node("Torso" if extra == "cape" else "Head").add_child(mi)
 		if extra == "crown":
-			mi.position.y = HAT_TOPS[look.driver][0 if whole else 1] * VOXEL
+			mi.position.y = HAT_TOPS[look.driver] * VOXEL
 		elif extra == "cape" and standing and look.driver == "driver_astro":
 			mi.position.z = 2.0 * VOXEL # Room for the backpack.
 	return node
@@ -106,6 +97,8 @@ static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
 				if (slot == "Glow") != glowing:
 					continue
 				var color: Color = colors.get(slot, Palette.BLENDER[slot])
+				if slot == "PaintDark":
+					color = (colors.get("Paint", Palette.BLENDER.Paint) as Color).darkened(0.24)
 				var arrays := source.surface_get_arrays(s)
 				var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 				var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]

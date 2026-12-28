@@ -48,9 +48,9 @@ func show_home(look: Dictionary) -> void:
 	_wearing = look
 	if _my_car:
 		_my_car.queue_free()
-	_my_car = _park(look, _home, GARAGE + Vector3(-1.05, 0, 1.4), 0.62)
+	_my_car = _park(look, _home, GARAGE + Vector3(-1.4, 0, 0.6), 0.55)
 	_me.dress(look, Person.Mood.IDLE)
-	_me.position = GARAGE + Vector3(1.4, 0, -0.5)
+	_me.position = GARAGE + Vector3(2.0, 0, 0.4)
 	_me.rotation.y = PI + 0.12
 
 
@@ -121,12 +121,12 @@ func _make_prize(item: Dictionary) -> Node3D:
 	match item.kind:
 		"body", "paint":
 			var car := Models.car(look)
-			car.scale = Vector3.ONE * 0.9
+			car.scale = Vector3.ONE * 0.62
 			holder.add_child(car)
 		"wheels":
 			var tyre := MeshInstance3D.new()
-			tyre.mesh = Models.mesh(item.id)
-			tyre.scale = Vector3.ONE * 3.0
+			tyre.mesh = Models.wheel(item.id)
+			tyre.scale = Vector3.ONE * 1.4
 			tyre.position.y = 1.2
 			tyre.rotation.y = PI * 0.5
 			holder.add_child(tyre)
@@ -155,7 +155,7 @@ func show_podium(looks: Array[Dictionary], mine: int) -> void:
 		_people[i].position = PODIUM_TOPS[i] if winner else LOSERS[i - 3]
 		_people[i].rotation.y = PI + (0.0 if winner else [-0.25, 0.3, -0.35][i - 3])
 		# Winners' cars on the platform, the others parked in the row behind.
-		var spot := Vector3([0.0, -4.6, 4.6][i], [8.4, 2.6, 2.6][i], [-12.4, -4.6, -4.6][i]) if winner else Vector3([3.8, -3.8, 0.0][i - 3], 5.4, -8.6)
+		var spot := Vector3([0.0, -5.4, 5.4][i], [8.4, 2.4, 2.4][i], [-16.6, -5.2, -5.2][i]) if winner else Vector3([4.8, -4.8, 0.0][i - 3], 5.4, -10.9)
 		_cars.append(_park(looks[i], _ending, spot, [0.0, 0.4, -0.4][i] if winner else [-0.3, 0.3, 0.0][i - 3]))
 	_spotlight = _people[mine].position
 	_arrow_height = 6.0 if mine > 2 and mine == looks.size() - 1 else 4.6 # Over the rain cloud.
@@ -169,9 +169,9 @@ func show_podium(looks: Array[Dictionary], mine: int) -> void:
 func film_home(camera: ChaseCamera, garage: bool, clock: float, dt: float) -> void:
 	_low = lerpf(_low, 1.0 if garage else 0.0, 1.0 - exp(-7.0 * dt))
 	var turn := sin(clock * 0.35) * 0.16
-	var middle := GARAGE + Vector3(0.05, lerpf(1.25, -3.0, _low), 0.3)
-	var away := lerpf(10.2, 14.6, _low)
-	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * away, lerpf(3.0, 3.6, _low), cos(turn) * away)), global_transform * middle, 40.0)
+	var middle := GARAGE + Vector3(0.05, lerpf(1.3, -3.6, _low), 0.3)
+	var away := lerpf(13.2, 18.0, _low)
+	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * away, lerpf(4.0, 5.0, _low), cos(turn) * away)), global_transform * middle, 40.0)
 
 
 func film_shop(camera: ChaseCamera, clock: float) -> void:
@@ -187,7 +187,7 @@ func film_podium(camera: ChaseCamera, dt: float) -> void:
 	var near_eye := _spotlight + Vector3(0.8, 2.6, 8.6)
 	var near_look := _spotlight + Vector3(0, 0.6, 0)
 	var far_look := Vector3(0.0, 2.2, 0)
-	var far_eye := far_look + Vector3(sin(turn) * 20.5, 7.6, cos(turn) * 20.5)
+	var far_eye := far_look + Vector3(sin(turn) * 22.5, 8.6, cos(turn) * 22.5)
 	camera.film(global_transform * near_eye.lerp(far_eye, k), global_transform * near_look.lerp(far_look, k), lerpf(38.0, 40.0, k))
 
 
@@ -231,7 +231,7 @@ func _build_square() -> void:
 	var m := Blocks.new()
 	const TILE := 2.0
 	for x in range(-20, 20):
-		for z in range(-11, 12):
+		for z in range(-13, 12):
 			var a := Vector3(x * TILE, 0, z * TILE)
 			m.quad(a, a + Vector3(0, 0, TILE), a + Vector3(TILE, 0, TILE), a + Vector3(TILE, 0, 0), Palette.SIDEWALK if (x + z) % 2 == 0 else Palette.SIDEWALK_ALT, Vector3.UP)
 	m.quad(Vector3(-300, -0.1, -300), Vector3(-300, -0.1, 300), Vector3(300, -0.1, 300), Vector3(300, -0.1, -300), Palette.LOT, Vector3.UP)
@@ -240,9 +240,9 @@ func _build_square() -> void:
 	var houses: Array = [["bld_office", -23.4, 2, 1], ["bld_shop", -12.0, 1, 0], ["bld_garage", 0.0, 2, 0], ["bld_market", 11.2, 3, 2], ["bld_brownstone", 21.0, 5, 3]]
 	for h: Array in houses:
 		var house := Models.make(h[0], { "Wall": Track.WALLS[h[2]], "Awning": Track.AWNINGS[h[3]] })
-		house.position = Vector3(h[1], 0, -17.0)
+		house.position = Vector3(h[1], 0, -21.0)
 		add_child(house)
-	for at: Vector3 in [Vector3(-7.6, 0, -11.0), Vector3(7.6, 0, -11.6), Vector3(-12.6, 0, -8.0), Vector3(12.6, 0, -7.0)]:
+	for at: Vector3 in [Vector3(-10.6, 0, -13.0), Vector3(10.6, 0, -13.6), Vector3(-12.6, 0, -8.0), Vector3(12.6, 0, -7.0)]:
 		var tree := Models.make("tree")
 		tree.position = at
 		add_child(tree)
@@ -286,15 +286,15 @@ func _build_podium() -> void:
 		_people.append(_person(_ending))
 	# Three wide steps for the cars, and a chequered banner over them.
 	var m := Blocks.new()
-	for step: Array in [[-4.6, 2.6, 13.2], [-8.6, 5.4, 11.6], [-12.4, 8.4, 5.2]]:
-		m.box(Vector3(0, step[1] * 0.5, step[0]), Vector3(step[2], step[1], 4.0), Palette.PURPLE)
-		m.box(Vector3(0, step[1] - 0.1, step[0] + 2.1), Vector3(step[2], 0.2, 0.2), Palette.YELLOW)
+	for step: Array in [[-5.2, 2.4, 16.0], [-10.9, 5.4, 14.4], [-16.6, 8.4, 6.4]]:
+		m.box(Vector3(0, step[1] * 0.5, step[0]), Vector3(step[2], step[1], 5.7), Palette.PURPLE)
+		m.box(Vector3(0, step[1] - 0.1, step[0] + 2.9), Vector3(step[2], 0.2, 0.2), Palette.YELLOW)
 	for s: float in [-1.0, 1.0]:
 		for i in 9:
-			m.box(Vector3(s * 7.2, 0.8 + i * 1.6, -9.0), Vector3(0.8, 1.6, 0.8), Palette.RED if i % 2 == 0 else Palette.CREAM)
+			m.box(Vector3(s * 8.8, 0.8 + i * 1.6, -11.0), Vector3(0.8, 1.6, 0.8), Palette.RED if i % 2 == 0 else Palette.CREAM)
 	for row in 2:
-		for c in 18:
-			m.box(Vector3(-6.8 + 0.8 * c, 13.2 + row * 0.8, -9.0), Vector3(0.8, 0.8, 0.4), Palette.WHITE if (row + c) % 2 == 0 else Palette.INK)
+		for c in 22:
+			m.box(Vector3(-8.4 + 0.8 * c, 13.2 + row * 0.8, -11.0), Vector3(0.8, 0.8, 0.4), Palette.WHITE if (row + c) % 2 == 0 else Palette.INK)
 	_ending.add_child(m.node())
 
 	var arrow := {}

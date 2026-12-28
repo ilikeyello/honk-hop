@@ -104,7 +104,7 @@ func update(me: RacerState, clock: float, dt: float) -> void:
 		if pulls and gap < 20.0:
 			# The magnet drags coins over, from any lane and any height.
 			var pull := 1.0 - exp(-9.0 * dt)
-			c = c.lerp(Vector3(me.track_distance + 0.5, me.lane_index, me.height + 0.7), pull)
+			c = c.lerp(Vector3(me.track_distance + 0.5, me.lane_index, me.height + 1.0), pull)
 			_coins[i] = c
 			gap = c.x - me.track_distance
 		elif lifts and gap < 9.0 and absf(c.y - me.lane_index) < 0.4 and c.z < me.height + 0.7:

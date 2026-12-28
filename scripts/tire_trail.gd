@@ -34,8 +34,8 @@ func burn(racer: int, distance: float, kart: Transform3D) -> void:
 	if absf(distance - _last.get(racer, -99.0)) < SPACING:
 		return
 	_last[racer] = distance
-	for side: float in [-0.6, 0.6]:
-		_spots[_next] = kart * Transform3D(Basis.IDENTITY, Vector3(side, 0.02, 1.2))
+	for side: float in [-1.1, 1.1]:
+		_spots[_next] = kart * Transform3D(Basis.IDENTITY, Vector3(side, 0.02, 1.8))
 		_ages[_next] = 0.0
 		_next = (_next + 1) % COUNT
 
