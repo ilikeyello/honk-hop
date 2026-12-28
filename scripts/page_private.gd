@@ -45,11 +45,11 @@ func _init() -> void:
 
 	var card := UiKit.card(UiKit.NAVY, 14)
 	list.add_child(card)
-	var rules := UiKit.column(8)
-	card.add_child(rules)
+	var lines := UiKit.column(8)
+	card.add_child(lines)
 	for rule: String in RULES:
 		_chosen[rule] = RULES[rule][2]
-		rules.add_child(_rule(rule))
+		lines.add_child(_rule(rule))
 
 	var row := UiKit.row(10)
 	add_child(row)
