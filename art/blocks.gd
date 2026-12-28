@@ -71,11 +71,12 @@ func cubes(cells: Dictionary, step := Models.VOXEL, at := Vector3.ZERO) -> Block
 static func blob(size: Vector3i, color: Color) -> Dictionary:
 	var cells := {}
 	var r := Vector3(size) * 0.5
+	var half := size - Vector3i((Vector3(size) * 0.5).ceil())
 	for x in size.x:
 		for y in size.y:
 			for z in size.z:
 				if ((Vector3(x, y, z) + Vector3.ONE * 0.5 - r) / r).length() <= 1.02:
-					cells[Vector3i(x - size.x / 2, y - size.y / 2, z - size.z / 2)] = color
+					cells[Vector3i(x, y, z) - half] = color
 	return cells
 
 
@@ -96,7 +97,7 @@ func ring(color_a: Color, color_b: Color, standing: bool) -> Blocks:
 				a = Vector3(a.x, a.z, 0)
 				v = Vector3(0, 1.0 / N, 0)
 				out = Vector3.BACK
-			quad(a, a + u, a + u + v, a + v, color_a if (absi(x) + absi(y)) / 3 % 2 == 0 else color_b, out)
+			quad(a, a + u, a + u + v, a + v, color_a if int((absi(x) + absi(y)) / 3.0) % 2 == 0 else color_b, out)
 	return self
 
 
