@@ -46,7 +46,7 @@ func _draw() -> void:
 		draw_circle(at, big * 0.5 + 5.0, Palette.INK)
 		draw_circle(at, big * 0.5, Palette.CREAM)
 		var icon := big * 0.86
-		draw_texture_rect(load("res://art/icons/%s.png" % Items.MODELS[kind]), Rect2(at - Vector2(icon, icon) * 0.5, Vector2(icon, icon)), false)
+		draw_texture_rect(UiKit.icon_of(Items.MODELS[kind]), Rect2(at - Vector2(icon, icon) * 0.5, Vector2(icon, icon)), false)
 		row += 1
 
 

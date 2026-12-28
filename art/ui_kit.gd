@@ -32,11 +32,24 @@ static func button(words: String, font_size: int, color: Color, action: Callable
 	return b
 
 
+## Drawn cartoon icons live in art/ui. Things you collect (cars, drivers...) are
+## photos of the real thing, in art/icons.
+static func icon_of(name: String) -> Texture2D:
+	for folder: String in ["ui", "icons"]:
+		var path := "res://art/%s/%s.png" % [folder, name]
+		if ResourceLoader.exists(path):
+			return load(path)
+	return null
+
+
+static func make_round(b: Button) -> void:
+	for box: String in ["normal", "hover", "pressed"]:
+		(b.get_theme_stylebox(box) as CandyBox).radius = 60
+
+
 static func picture(icon: String, big := 0.0) -> TextureRect:
 	var t := TextureRect.new()
-	var path := "res://art/icons/%s.png" % icon
-	if ResourceLoader.exists(path):
-		t.texture = load(path)
+	t.texture = icon_of(icon)
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -75,6 +88,7 @@ static func spacer() -> Control:
 
 
 ## Scrolls up and down. Returns the column to fill.
+## Fingers can scroll from anywhere in it, also from on top of a button.
 static func scroll_into(parent: Control, gap := 10) -> VBoxContainer:
 	var s := ScrollContainer.new()
 	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -83,8 +97,26 @@ static func scroll_into(parent: Control, gap := 10) -> VBoxContainer:
 	parent.add_child(s)
 	var c := column(gap)
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	finger_scroll(s, c)
 	s.add_child(c)
 	return c
+
+
+## Makes a list scroll when the finger starts on top of a button in it.
+static func finger_scroll(s: ScrollContainer, inside: Control) -> void:
+	s.scroll_deadzone = 14 # Smaller than this is a tap.
+	inside.child_entered_tree.connect(_let_scroll)
+
+
+## Buttons and cards keep touches for themselves, unless told to pass them on.
+static func _let_scroll(node: Node) -> void:
+	if node is Control:
+		if node.mouse_filter == Control.MOUSE_FILTER_STOP:
+			node.mouse_filter = Control.MOUSE_FILTER_PASS
+		if not node.child_entered_tree.is_connected(_let_scroll):
+			node.child_entered_tree.connect(_let_scroll)
+	for child in node.get_children():
+		_let_scroll(child)
 
 
 ## A button that is a price with a coin.
@@ -179,6 +211,46 @@ class Backdrop extends Control:
 		for i in 14:
 			var a := _turn + TAU * i / 14.0
 			draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a) * 1400.0, c + Vector2.from_angle(a + TAU / 28.0) * 1400.0]), SKY.lightened(0.1))
+
+
+## Somebody's face in a circle. With a colour, a dot shows if they're online.
+## An empty look is a bot.
+class Portrait extends Control:
+	var _face: Texture2D
+	var _dot: Color
+	var _back := NAVY.lightened(0.25)
+
+	func _init(look: Dictionary, big: float, dot: Color) -> void:
+		custom_minimum_size = Vector2(big, big)
+		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_dot = dot
+		if look.is_empty():
+			_face = UiKit.icon_of("robo_rust")
+			_back = Palette.BLENDER["Metal"]
+		else:
+			_face = UiKit.icon_of(look.style if look.style != "" else look.driver)
+			_back = (look.Paint as Color).lightened(0.35)
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := size.x * 0.5
+		draw_circle(c, r, Palette.INK, true, -1.0, true)
+		draw_circle(c, r - 4.0, Palette.CREAM, true, -1.0, true)
+		draw_circle(c, r - 8.0, _back, true, -1.0, true)
+		# Just the head and shoulders, cut to a circle.
+		var ring := PackedVector2Array()
+		var spots := PackedVector2Array()
+		for i in 40:
+			var way := Vector2.from_angle(TAU * i / 40.0)
+			ring.append(c + way * (r - 8.0))
+			spots.append(Vector2(0.5, 0.43) + way * 0.34)
+		draw_colored_polygon(ring, Color.WHITE, spots, _face)
+		if _dot.a > 0.0:
+			var at := c + Vector2(r, r) * 0.68
+			draw_circle(at, 13.0, Palette.INK, true, -1.0, true)
+			draw_circle(at, 8.5, _dot, true, -1.0, true)
 
 
 ## Little blocks that show how many upgrades you have.

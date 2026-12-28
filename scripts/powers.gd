@@ -5,10 +5,10 @@ class_name Powers
 const START: Array[int] = [Items.Kind.TURBO, Items.Kind.SHIELD, Items.Kind.MAGNET]
 ## What unlocking costs. The shop shows them in this order.
 const PRICES := {
-	Items.Kind.SPILL: 150, Items.Kind.SPRINGS: 250, Items.Kind.GLOVE: 350, Items.Kind.PAINT: 450,
-	Items.Kind.HOOK: 550, Items.Kind.HORN: 700, Items.Kind.DRONE: 900, Items.Kind.ROCKET: 1200,
+	Items.Kind.SPILL: 750, Items.Kind.SPRINGS: 1500, Items.Kind.GLOVE: 2500, Items.Kind.PAINT: 4000,
+	Items.Kind.HOOK: 6000, Items.Kind.HORN: 9000, Items.Kind.DRONE: 13000, Items.Kind.ROCKET: 20000,
 }
-const UPGRADES: Array[int] = [100, 200, 350, 600, 1000]
+const UPGRADES: Array[int] = [500, 1500, 5000, 15000, 40000]
 const LONGER := 0.1 ## Every upgrade: 10% more time.
 
 const INFO := {

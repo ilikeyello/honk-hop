@@ -35,6 +35,7 @@ var _iris: Iris
 var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
+var _guests: Array[Dictionary] = [] # What the friends in a private match look like.
 var _earned := 0     # Coins from this race.
 var _clean_rows := 0 # Rows you dodged in this race. Good for XP.
 
@@ -65,14 +66,15 @@ func _ready() -> void:
 	_iris = Iris.new()
 	add_child(_iris)
 	_hud.play_again.connect(func() -> void: _iris.wipe(start_race))
-	_hud.menu_pressed.connect(func() -> void: _iris.wipe(open_menu))
+	_hud.menu_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.PRIVATE if is_private() else Menu.Page.HOME)))
 	_hud.powers_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.POWERS)))
 	_hud.pause_pressed.connect(func() -> void: _debug.open(true))
 	_menu = Menu.new()
 	add_child(_menu)
 	_menu.play_pressed.connect(func() -> void: _iris.wipe(start_race))
-	_menu.private_pressed.connect(func(rules: Dictionary) -> void:
+	_menu.private_pressed.connect(func(rules: Dictionary, looks: Array[Dictionary]) -> void:
 		Tuning.rules = rules
+		_guests = looks
 		_iris.wipe(start_race))
 	_menu.settings_changed.connect(_use_settings)
 	_menu.debug_pressed.connect(func() -> void: _debug.open(false))
@@ -91,6 +93,8 @@ func _ready() -> void:
 	_debug.lock_all.connect(SaveData.start_over)
 	_debug.closed.connect(func() -> void:
 		if in_menu:
+			if Tuning.on("demo_friends") == _menu.friends.list.is_empty():
+				_menu.friends.load_list()
 			_menu.refresh())
 	sim.happened.connect(_on_happened)
 	for i in MAX_RACERS:
@@ -213,7 +217,7 @@ func _new_race() -> void:
 	for i in MAX_RACERS:
 		_karts[i].visible = i < count
 		if i > 0:
-			_wear(i, looks[i - 1])
+			_wear(i, _guests[i - 1] if is_private() and i <= _guests.size() else looks[i - 1])
 		if i < count:
 			_karts[i].reset(sim.racers[i])
 			sim.racers[i].perks = Perks.of(_looks[i])

@@ -1064,79 +1064,6 @@ def bus_stop():
     return [p.box((0, .4, .5), (2.4, .5, .1), "Wood", .02).mirror(lambda k: p.box((k * .9, .4, .24), (.1, .4, .46), "Dark", .02))]
 
 
-# --------------------------------------------------------- Menu pictures ---
-# Only used for the icons in the menus (tools/make_icons.gd). Front = -Y.
-
-def ui_gift():
-    p = Part("Gift").box((0, 0, .45), (1.1, 1.1, .9), "Pink", .08).box((0, 0, 1.0), (1.26, 1.26, .3), "Purple", .07)
-    p.box((0, 0, .55), (.26, 1.16, 1.14), "Yellow", .03).box((0, 0, .55), (1.16, .26, 1.14), "Yellow", .03).box((0, 0, 1.02), (1.32, .27, .32), "Yellow", .03).box((0, 0, 1.02), (.27, 1.32, .32), "Yellow", .03)
-    return [p.mirror(lambda k: p.box((k * .27, 0, 1.36), (.52, .26, .34), "Yellow", .1, rot=(("Y", -k * 28),))).box((0, 0, 1.3), (.24, .3, .24), "Orange", .07)]
-
-
-def ui_trophy():
-    p = Part("Trophy").box((0, 0, .14), (.86, .7, .28), "WoodDark", .06).cyl((0, 0, .42), .2, .12, .34, "Gold", 8)
-    p.cyl((0, 0, .98), .3, .62, .86, "Gold", 10, cut=.05).cyl((0, 0, 1.42), .66, .66, .12, "GoldDark", 10)
-    p.mirror(lambda k: p.box((k * .74, 0, 1.18), (.36, .14, .13), "Gold", .04).box((k * .88, 0, .98), (.13, .14, .4), "Gold", .04).box((k * .64, 0, .8), (.48, .14, .13), "Gold", .04, rot=(("Y", -k * 22),)))
-    return [p.star((0, -.6, 1.02), .27, .08, "White")]
-
-
-def ui_house():
-    p = Part("House").box((0, 0, .55), (1.4, 1.1, 1.1), "Yellow", .08).box((0, -.55, .42), (.4, .1, .84), "Purple", .03)
-    p.skin([[(-.98, y, 1.02), (.98, y, 1.02), (.98, y, 1.16), (0, y, 1.92), (-.98, y, 1.16)] for y in (-.74, .74)], "Purple")
-    return [p.box((.52, .1, 1.6), (.26, .26, .7), "Orange", .05).box((0, -.76, 1.34), (.34, .08, .3), "Glass", .04)]
-
-
-def ui_gear():
-    p = Part("Gear").cyl((0, 0, 0), .52, .52, .34, "White", 12, X90, .05)
-    for i in range(8):
-        a = math.tau * i / 8
-        p.box((math.cos(a) * .58, 0, math.sin(a) * .58), (.32, .34, .28), "White", .05, rot=(("Y", -math.degrees(a)),))
-    return [p.cyl((0, -.06, 0), .24, .24, .34, "Dark", 10, X90)]
-
-
-def ui_friends():
-    a, b = add_eyes(head_froggy(0), "froggy"), add_eyes(head_rookie(0), "rookie")
-    a.origin, b.origin = Vector((.46, -.3, .16)), Vector((-.4, .2, 0))
-    b.name = "Head2"
-    return [a, b]
-
-
-def coin_at(p, x, y, z, flat=True, r=.36):
-    rot = () if flat else (("X", 78), ("Y", 8))
-    return p.cyl((x, y, z), r, r, .15, "GoldDark", 12, rot).cyl((x, y, z), r * .92, r * .92, .19, "Gold", 12, rot, .03)
-
-
-def ui_coins():
-    p = Part("Coins")
-    for i in range(4):
-        coin_at(p, .34, .1, .1 + i * .19)
-    for i in range(2):
-        coin_at(p, -.42, .16, .1 + i * .19)
-    return [coin_at(p, -.1, -.4, .36, False, .42)]
-
-
-def ui_bag():
-    p = Part("Bag").box((0, 0, .55), (1.25, .95, 1.1), "WoodDark", .26, (.72, .72)).box((0, 0, 1.12), (.62, .5, .14), "Red", .04).box((0, 0, 1.3), (.72, .6, .3), "WoodDark", .06, (1.25, 1.25))
-    p.cyl((0, -.42, .58), .3, .3, .12, "Gold", 10, (("X", 98),), .02)
-    return [coin_at(coin_at(p, .78, -.3, .1, True, .3), -.76, -.34, .1, True, .3)]
-
-
-def ui_chest():
-    p = Part("Chest").box((0, 0, .42), (1.7, 1.1, .84), "Wood", .06).box((0, .5, 1.12), (1.76, .3, .9), "Wood", .1, rot=(("X", -14),))
-    p.mirror(lambda k: p.box((k * .72, 0, .42), (.18, 1.16, .9), "Gold", .03)).box((0, -.57, .6), (.34, .1, .38), "Gold", .04)
-    for x, y, z in ((-.45, -.1, .9), (.05, -.2, .95), (.5, -.05, .9), (-.2, .15, 1.04), (.3, .18, 1.06)):
-        coin_at(p, x, y, z, True, .34)
-    return [coin_at(p, 0, -.12, 1.2, False, .34)]
-
-
-def ui_noads():
-    p = Part("NoAds").box((0, 0, .72), (1.5, .3, 1.1), "Dark", .07).box((0, -.14, .74), (1.26, .06, .84), "Glass", .03).box((0, 0, .1), (.8, .5, .12), "Dark", .04)
-    for i in range(12):
-        a = math.tau * i / 12
-        p.box((math.cos(a) * .74, -.3, .74 + math.sin(a) * .74), (.2, .14, .42), "Red", .03, rot=(("Y", -math.degrees(a)),))
-    return [p.box((0, -.3, .74), (.2, .13, 1.42), "Red", .03, rot=(("Y", 45),))]
-
-
 CARS = dict(car_formula=car_formula, car_hotrod=car_hotrod, car_muscle=car_muscle, car_exotic=car_exotic, car_icecream=car_icecream, car_monster=car_monster, car_stealth=car_stealth, car_ducky=car_ducky)
 WHEELS = dict(wheel_slick=wheel_slick, wheel_offroad=wheel_offroad, wheel_bouncy=wheel_bouncy, wheel_flame=wheel_flame, wheel_neon=wheel_neon, wheel_donut=wheel_donut)
 EXTRAS = dict(extra_crown=extra_crown, extra_headphones=extra_headphones, extra_cape=extra_cape, toolbox=toolbox)
@@ -1148,8 +1075,7 @@ ROAD = dict(cones=cones, barricade=barricade, barrel=barrel, boom=boom, boxes=bo
 TRAFFIC = {"car_" + kind: (lambda kind=kind: town_car(kind)) for kind in ("sedan", "taxi", "pickup", "van")}
 TRAFFIC["bus"] = bus
 CITY = dict(bld_shop=bld_shop, bld_brownstone=bld_brownstone, bld_office=bld_office, bld_garage=bld_garage, tree=tree, street_lamp=street_lamp, traffic_light=traffic_light, hydrant=hydrant, bench=bench, bin=bin, tyres=tyres, bus_stop=bus_stop)
-PICTURES = dict(ui_gift=ui_gift, ui_trophy=ui_trophy, ui_house=ui_house, ui_gear=ui_gear, ui_friends=ui_friends, ui_coins=ui_coins, ui_bag=ui_bag, ui_chest=ui_chest, ui_noads=ui_noads)
-ASSETS = {**CARS, **WHEELS, **EXTRAS, **DRIVERS, **STAND, **GOODIES, **ROAD, **TRAFFIC, **CITY, **PICTURES}
+ASSETS = {**CARS, **WHEELS, **EXTRAS, **DRIVERS, **STAND, **GOODIES, **ROAD, **TRAFFIC, **CITY}
 
 
 def build_all(scene):
@@ -1192,7 +1118,7 @@ def export(scene, made, folder):
 def spread(made):
     """Lay the models out so the .blend is nice to look at."""
     y = 0
-    for group, gap in ((CARS, 4), (WHEELS, 3), (EXTRAS, 3), (DRIVERS, 3), (STAND, 3), (GOODIES, 3), (ROAD, 5), (TRAFFIC, 5), (CITY, 14), (PICTURES, 3)):
+    for group, gap in ((CARS, 4), (WHEELS, 3), (EXTRAS, 3), (DRIVERS, 3), (STAND, 3), (GOODIES, 3), (ROAD, 5), (TRAFFIC, 5), (CITY, 14)):
         y -= {4: 0, 3: 6, 5: 14, 14: 26}[gap]
         for i, name in enumerate(group):
             for o in made[name][1]:

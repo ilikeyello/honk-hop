@@ -4,14 +4,14 @@ class_name CoinStore
 ## to charge the player and call `deliver` only after it says yes.
 
 const EXTRAS := {
-	"no_ads": ["No Ads", "No ads. Ever.", "$2.99", "ui_noads"],
-	"double_coins": ["Double Coins", "Every coin counts twice, forever.", "$4.99", "coin"],
+	"no_ads": ["No Ads", "No ads. Ever.", "$2.99", "noads"],
+	"double_coins": ["Double Coins", "Every coin counts twice, forever.", "$4.99", "double_coins"],
 }
 const PACKS := {
 	"coins_500": [500, "$0.99", "coin"],
-	"coins_1500": [1500, "$1.99", "ui_coins"],
-	"coins_4000": [4000, "$4.99", "ui_bag"],
-	"coins_10000": [10000, "$9.99", "ui_chest"],
+	"coins_1500": [1500, "$1.99", "coins"],
+	"coins_4000": [4000, "$4.99", "bag"],
+	"coins_10000": [10000, "$9.99", "chest"],
 }
 
 

@@ -5,23 +5,24 @@ extends CanvasLayer
 ## Garage and Toolbox. The other pages live in page_*.gd.
 
 signal play_pressed
-signal private_pressed(rules: Dictionary) ## A private game with these Tuning values.
+signal private_pressed(rules: Dictionary, looks: Array[Dictionary]) ## A private match: Tuning values, and your friends.
 signal debug_pressed
 signal settings_changed
 signal look_changed(look: Dictionary) ## Trying something on, or wearing it.
 signal page_changed(page: Page)
 signal sound(what: StringName, pitch: float)
 
-enum Page { HOME, GARAGE, SHOP, POWERS, COINS, FRIENDS, RANKS, SETTINGS }
+enum Page { HOME, GARAGE, SHOP, POWERS, COINS, FRIENDS, PRIVATE, RANKS, SETTINGS }
 
 const TABS := { "body": "Body", "wheels": "Wheels", "paint": "Paint", "driver": "Driver", "style": "Style" }
 ## The tabs at the bottom: page, words, picture.
-const NAV: Array = [[Page.SHOP, "Toolbox", "toolbox"], [Page.GARAGE, "Garage", "car_formula"], [Page.HOME, "Home", "ui_house"], [Page.POWERS, "Power-ups", "turbo"], [Page.COINS, "Coins", "ui_coins"]]
-const TITLES := { Page.GARAGE: "Garage", Page.SHOP: "Mystery Toolbox", Page.POWERS: "Power-ups", Page.COINS: "Coin Store", Page.FRIENDS: "Friends", Page.RANKS: "Leaderboard", Page.SETTINGS: "Settings" }
+const NAV: Array = [[Page.SHOP, "Toolbox", "toolbox"], [Page.GARAGE, "Garage", "garage"], [Page.HOME, "Home", "home"], [Page.POWERS, "Power-ups", "powerups"], [Page.COINS, "Coins", "coins"]]
+const TITLES := { Page.GARAGE: "Garage", Page.SHOP: "Mystery Toolbox", Page.POWERS: "Power-ups", Page.COINS: "Coin Store", Page.FRIENDS: "Friends", Page.PRIVATE: "Private Match", Page.RANKS: "Leaderboard", Page.SETTINGS: "Settings" }
 const NAV_HEIGHT := 122.0
 
 var page := Page.HOME
 var open_toolbox: Callable ## stage.open_toolbox, set by game.gd.
+var friends := Friends.new()
 
 var _all: Control # Everything, full screen.
 var _root: MarginContainer
@@ -35,6 +36,7 @@ var _level: LevelBar
 var _nav: Control
 var _nav_buttons := {}
 var _badge: Control
+var _friends_badge: Control # Somebody invited you.
 var _gift: Button
 var _gift_time: Label
 var _popup: Control
@@ -58,6 +60,7 @@ var _busy := false
 
 
 func _ready() -> void:
+	add_child(friends)
 	_all = Control.new()
 	_all.theme = UiTheme.get_theme()
 	_all.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -89,6 +92,8 @@ func _ready() -> void:
 	_build_nav()
 	_fit()
 	get_viewport().size_changed.connect(_fit)
+	friends.changed.connect(_friends_changed)
+	friends.host_started.connect(_pages[Page.PRIVATE].launch)
 	go_to(Page.HOME)
 
 
@@ -112,6 +117,7 @@ func refresh() -> void:
 	_level.fill(SaveData.xp, SaveData.xp)
 	_badge.get_child(0).text = str(SaveData.boxes)
 	_badge.visible = SaveData.boxes > 0
+	_friends_badge.visible = friends.invitations() > 0
 	for p: Page in _nav_buttons:
 		_nav_buttons[p].set_on(p == page)
 	_refresh_garage()
@@ -122,8 +128,12 @@ func refresh() -> void:
 
 ## Tells you something, with an OK button.
 func say(title: String, words: String, picture: String, ok := "OK") -> void:
-	if _popup:
-		_popup.queue_free()
+	ask(UiKit.picture(picture, 170), title, words, [[ok, UiKit.GREEN, Callable()]])
+
+
+## A pop-up. `answers` = [[words, colour, what it does], ...]
+func ask(top: Control, title: String, words: String, answers: Array) -> void:
+	close_popup()
 	_popup = ColorRect.new()
 	_popup.color = Color(Palette.INK, 0.72)
 	_popup.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -136,25 +146,65 @@ func say(title: String, words: String, picture: String, ok := "OK") -> void:
 	_popup.add_child(card)
 	var col := UiKit.column(14)
 	card.add_child(col)
-	col.add_child(UiKit.picture(picture, 170))
+	col.add_child(top)
 	for line: Array in [[title, 40, Palette.YELLOW], [words, 24, Palette.WHITE]]:
 		if line[0] != "":
 			var l := UiKit.text(line[0], line[1], line[2], true)
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			col.add_child(l)
-	var close := UiKit.button(ok, 36, UiKit.GREEN, func() -> void:
-		sound.emit(&"tick", 1.2)
-		_popup.queue_free()
-		_popup = null)
-	close.custom_minimum_size.y = 84
-	col.add_child(close)
-	card.ready.connect(UiKit.pop.bind(card), CONNECT_DEFERRED)
+	for answer: Array in answers:
+		var b := UiKit.button(answer[0], 32, answer[1], func() -> void:
+			sound.emit(&"tick", 1.2)
+			close_popup()
+			if (answer[2] as Callable).is_valid():
+				answer[2].call())
+		b.custom_minimum_size.y = 80
+		col.add_child(b)
 	UiKit.pop.call_deferred(card)
+
+
+func close_popup() -> void:
+	if _popup:
+		_popup.queue_free()
+		_popup = null
 
 
 func _soon(words: String) -> void:
 	sound.emit(&"tick", 0.7)
 	say("Coming soon!", words, "drone")
+
+
+# --- Friends ------------------------------------------------------------------------
+
+func _friends_changed() -> void:
+	_friends_badge.visible = friends.invitations() > 0
+	if page in [Page.FRIENDS, Page.PRIVATE]:
+		_pages[page].refresh()
+
+
+## Tapped somebody in the list: what do you want to do?
+func _show_friend(f: Friends.Friend) -> void:
+	sound.emit(&"tick", 1.0)
+	var no := ["Not now", Palette.BLENDER["Metal"], Callable()]
+	var answers := [no]
+	var words := "Level %d  -  %d wins" % [f.level, f.wins]
+	if f.asks_me:
+		words += "\n%s wants to race you!" % f.name
+		answers = [["Accept", UiKit.GREEN, func() -> void:
+			friends.accept(f)
+			go_to(Page.PRIVATE)], ["No thanks", Palette.RED, friends.decline.bind(f)]]
+	elif f.seat != Friends.Seat.NONE:
+		words += "\nAlready in your match." if f.seat == Friends.Seat.JOINED else "\nInvited! Waiting for an answer."
+		answers = [["To the match", UiKit.GREEN, go_to.bind(Page.PRIVATE)], no]
+	elif friends.host:
+		words += "\nLeave %s's match first to invite somebody." % friends.host.name
+	elif f.state == Friends.State.ONLINE:
+		answers = [["Invite to match", UiKit.GREEN, func() -> void:
+			friends.invite(f)
+			go_to(Page.PRIVATE)], no]
+	else:
+		words += "\n%s right now, so no invites." % PageFriends.STATE_WORDS[f.state]
+	ask(UiKit.Portrait.new(f.look, 150, PageFriends.STATE_COLORS[f.state]), f.name, words, answers)
 
 
 # --- Free gift ----------------------------------------------------------------------
@@ -170,7 +220,7 @@ func _press_gift() -> void:
 	if gift.has("boxes"):
 		say("Free toolbox!", "Open it in the Toolbox tab.", "toolbox", "Yay!")
 	else:
-		say("+%d coins!" % gift.coins, "Come back in 3 hours for more.", "ui_coins", "Yay!")
+		say("+%d coins!" % gift.coins, "Come back in 3 hours for more.", "coins", "Yay!")
 
 
 func _show_gift() -> void:
@@ -408,7 +458,7 @@ func _build_top(col: Control) -> void:
 	var gear := UiKit.button("", 20, UiKit.GREEN, go_to.bind(Page.SETTINGS))
 	gear.custom_minimum_size = Vector2(66, 64)
 	gear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_put_picture(gear, "ui_gear", 9)
+	_put_picture(gear, "gear", 9)
 	top.add_child(gear)
 
 
@@ -434,17 +484,18 @@ func _build_home() -> void:
 	play.offset_bottom = -NAV_HEIGHT - 26
 	home.add_child(play)
 
-	_gift = _side_button(home, "ui_gift", "", Palette.PINK, false, 0, _press_gift)
+	_gift = _side_button(home, "gift", "", Palette.PINK, false, 0, _press_gift)
 	_gift_time = _gift.get_meta("words")
-	_side_button(home, "ui_friends", "Friends", Palette.TEAL, true, 0, go_to.bind(Page.FRIENDS))
-	_side_button(home, "ui_trophy", "Ranks", Palette.ORANGE, true, 1, go_to.bind(Page.RANKS))
+	var friends_button := _side_button(home, "friends", "Friends", Palette.TEAL, true, 0, go_to.bind(Page.FRIENDS))
+	_friends_badge = _red_dot("!")
+	friends_button.add_child(_friends_badge)
+	_side_button(home, "trophy", "Ranks", Palette.ORANGE, true, 1, go_to.bind(Page.RANKS))
 
 
 ## Round button at the side of the screen, with a word under it.
 func _side_button(parent: Control, picture: String, words: String, color: Color, right: bool, spot: int, action: Callable) -> Button:
 	var b := UiKit.button("", 20, color, action, 5.0)
-	for box: String in ["normal", "hover", "pressed"]:
-		(b.get_theme_stylebox(box) as CandyBox).radius = 60
+	UiKit.make_round(b)
 	b.set_anchors_preset(Control.PRESET_CENTER_RIGHT if right else Control.PRESET_CENTER_LEFT)
 	b.offset_left = -112 if right else 14
 	b.offset_right = -14 if right else 112
@@ -473,13 +524,24 @@ func _build_pages(col: Control) -> void:
 	powers.sound.connect(sound.emit)
 	var coins := PageCoins.new()
 	coins.soon.connect(_soon)
-	var friends := PageFriends.new()
-	friends.soon.connect(_soon)
-	friends.start.connect(private_pressed.emit)
+	var people := PageFriends.new()
+	people.friends = friends
+	people.soon.connect(_soon)
+	people.picked.connect(_show_friend)
+	people.match_pressed.connect(func() -> void:
+		friends.open_match()
+		go_to(Page.PRIVATE))
+	var private := PagePrivate.new()
+	private.friends = friends
+	private.start.connect(private_pressed.emit)
+	private.invite_pressed.connect(go_to.bind(Page.FRIENDS))
+	private.left.connect(func() -> void:
+		friends.leave()
+		go_to(Page.FRIENDS))
 	var settings := PageSettings.new()
 	settings.changed.connect(settings_changed.emit)
 	settings.debug_pressed.connect(debug_pressed.emit)
-	for pair: Array in [[Page.POWERS, powers], [Page.COINS, coins], [Page.FRIENDS, friends], [Page.RANKS, PageRanks.new()], [Page.SETTINGS, settings]]:
+	for pair: Array in [[Page.POWERS, powers], [Page.COINS, coins], [Page.FRIENDS, people], [Page.PRIVATE, private], [Page.RANKS, PageRanks.new()], [Page.SETTINGS, settings]]:
 		_pages[pair[0]] = pair[1]
 		col.add_child(pair[1])
 
@@ -505,16 +567,21 @@ func _build_nav() -> void:
 		row.add_child(b)
 		_nav_buttons[info[0]] = b
 	# A red dot with the number of free toolboxes.
-	_badge = UiKit.card(Palette.RED, 3)
-	_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_badge.offset_left = -44
-	_badge.offset_right = -8
-	_badge.offset_top = 4
-	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var many := UiKit.text("1", 20)
-	many.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_badge.add_child(many)
+	_badge = _red_dot("1")
 	_nav_buttons[Page.SHOP].add_child(_badge)
+
+
+func _red_dot(words: String) -> Control:
+	var dot := UiKit.card(Palette.RED, 3)
+	dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	dot.offset_left = -40
+	dot.offset_right = -4
+	dot.offset_top = 2
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var many := UiKit.text(words, 20)
+	many.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dot.add_child(many)
+	return dot
 
 
 func _put_picture(b: Button, icon: String, margin: int) -> void:
@@ -550,6 +617,7 @@ func _build_garage(box: Control) -> void:
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.add_theme_constant_override("h_separation", 8)
 	_grid.add_theme_constant_override("v_separation", 8)
+	UiKit.finger_scroll(scroll, _grid)
 	scroll.add_child(_grid)
 
 

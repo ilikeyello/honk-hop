@@ -66,7 +66,7 @@ static func coin_counter() -> PanelContainer:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(row)
 	var icon := TextureRect.new()
-	icon.texture = load("res://art/icons/coin.png")
+	icon.texture = UiKit.icon_of("coin")
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.custom_minimum_size = Vector2(42, 42)

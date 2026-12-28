@@ -22,6 +22,7 @@ var _hint: SwipeHint
 var _lines: SpeedLines
 var _card: Control
 var _card_top: Control
+var _card_home: Control # Goes back to the match page after a private game.
 var _card_cup: Glyph
 var _card_place: Label
 var _card_time: Label
@@ -144,7 +145,7 @@ func _show_item(item: int) -> void:
 	if item != _shown_item:
 		_shown_item = item
 		if item >= 0:
-			_item_icon.texture = load("res://art/icons/%s.png" % Items.MODELS[item])
+			_item_icon.texture = UiKit.icon_of(Items.MODELS[item])
 			_bounce(_item_box, 1.5)
 	_item_box.visible = item >= 0 and not _over
 	# Two quick beats, over and over: "tap me twice".
@@ -181,6 +182,8 @@ func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun :
 	_card.visible = true
 	_card_coins.get_parent().visible = not just_fun
 	_card_level.visible = not just_fun
+	_card_home.get_child(1).text = "Match" if just_fun else "Home"
+	(_card_home.get_child(0).get_child(0) as TextureRect).texture = UiKit.icon_of("private" if just_fun else "home")
 	_card_level.fill(old_xp, SaveData.xp, 1.6)
 	end_race()
 	_lines.strength = 0.0
@@ -309,20 +312,20 @@ func _build_card() -> void:
 	buttons.offset_top = -190
 	buttons.offset_bottom = -34
 	_card.add_child(buttons)
-	buttons.add_child(_round_button("ui_house", "Home", Palette.TEAL, menu_pressed.emit))
+	_card_home = _round_button("home", "Home", Palette.TEAL, menu_pressed.emit)
+	buttons.add_child(_card_home)
 	var again := UiKit.button("RACE\nAGAIN", 50, UiKit.GREEN, play_again.emit, 9.0)
 	again.add_theme_constant_override("line_spacing", -14)
 	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(again)
-	buttons.add_child(_round_button("turbo", "Power-ups", Palette.ORANGE, powers_pressed.emit))
+	buttons.add_child(_round_button("powerups", "Power-ups", Palette.ORANGE, powers_pressed.emit))
 
 
 func _round_button(icon: String, words: String, color: Color, action: Callable) -> Control:
 	var col := UiKit.column(0)
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	var b := UiKit.button("", 20, color, action, 5.0)
-	for box: String in ["normal", "hover", "pressed"]:
-		(b.get_theme_stylebox(box) as CandyBox).radius = 60
+	UiKit.make_round(b)
 	b.custom_minimum_size = Vector2(104, 104)
 	col.add_child(b)
 	var p := UiKit.picture(icon)

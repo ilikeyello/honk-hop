@@ -61,4 +61,4 @@ func _draw() -> void:
 	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 9, Palette.INK)
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Palette.WHITE)
 	var big := 58.0 * (1.0 + 0.7 * sin(_pop * PI))
-	draw_texture_rect(load("res://art/icons/toolbox.png"), Rect2(Vector2(size.x - 28, y) - Vector2(big, big) * 0.5, Vector2(big, big)), false)
+	draw_texture_rect(UiKit.icon_of("toolbox"), Rect2(Vector2(size.x - 28, y) - Vector2(big, big) * 0.5, Vector2(big, big)), false)

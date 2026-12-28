@@ -115,7 +115,7 @@ func _build_race_tools() -> void:
 		var b := _button("", Palette.CREAM, func() -> void:
 			give_item.emit(i)
 			close())
-		b.icon = load("res://art/icons/%s.png" % Items.MODELS[i])
+		b.icon = UiKit.icon_of(Items.MODELS[i])
 		b.expand_icon = true
 		b.custom_minimum_size = Vector2(74, 78)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
