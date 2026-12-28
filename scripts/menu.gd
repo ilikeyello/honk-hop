@@ -411,13 +411,13 @@ func _picture(path: String) -> TextureRect:
 	return t
 
 
-func _text(text: String, font_size: int, color: Color, wrap := false) -> Label:
+func _text(text: String, font_size: int, color: Color, long := false) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_constant_override("outline_size", 8)
 	l.add_theme_color_override("font_color", color)
-	if wrap:
+	if long:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
