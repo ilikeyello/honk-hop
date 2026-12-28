@@ -48,9 +48,9 @@ func show_home(look: Dictionary) -> void:
 	_wearing = look
 	if _my_car:
 		_my_car.queue_free()
-	_my_car = _park(look, _home, GARAGE + Vector3(-0.75, 0, 0), 0.62)
+	_my_car = _park(look, _home, GARAGE + Vector3(-0.85, 0, -0.1), 0.62)
 	_me.dress(look, Person.Mood.IDLE)
-	_me.position = GARAGE + Vector3(1.15, 0, 1.15)
+	_me.position = GARAGE + Vector3(1.38, 0, 0.95)
 	_me.rotation.y = PI + 0.12
 
 

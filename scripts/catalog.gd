@@ -59,9 +59,9 @@ const ITEMS := {
 	],
 	## Looks for one driver. Rarer = fancier, and more XP after every race.
 	"style": [
-		{ "id": "rookie_retro", "driver": "driver_rookie", "name": "Retro", "rarity": 1, "xp": 0.1, "colors": { "Suit": Color("e2504a"), "SuitTrim": Color("fff3e2"), "Mint": Color("ffd23f") } },
-		{ "id": "rookie_dj", "driver": "driver_rookie", "name": "DJ Rookie", "rarity": 2, "xp": 0.25, "extras": ["headphones"], "colors": { "Suit": Color("7a3fd0"), "SuitTrim": Color("3dfff0"), "Mint": Color("ff4f8b") } },
-		{ "id": "rookie_champ", "driver": "driver_rookie", "name": "The Champ", "rarity": 3, "xp": 0.5, "extras": ["crown", "cape"], "colors": { "Suit": Color("ffc933"), "SuitTrim": Color("ffffff"), "Mint": Color("ff5a5a") } },
+		{ "id": "rookie_retro", "driver": "driver_rookie", "name": "Retro", "rarity": 1, "xp": 0.1, "colors": { "Suit": Color("e2504a"), "SuitTrim": Color("fff3e2"), "Band": Color("ffd23f") } },
+		{ "id": "rookie_dj", "driver": "driver_rookie", "name": "DJ Rookie", "rarity": 2, "xp": 0.25, "extras": ["headphones"], "colors": { "Suit": Color("7a3fd0"), "SuitTrim": Color("3dfff0"), "Band": Color("ff4f8b") } },
+		{ "id": "rookie_champ", "driver": "driver_rookie", "name": "The Champ", "rarity": 3, "xp": 0.5, "extras": ["crown", "cape"], "colors": { "Suit": Color("ffc933"), "SuitTrim": Color("ffffff"), "Band": Color("ff5a5a") } },
 		{ "id": "chef_sushi", "driver": "driver_chef", "name": "Sushi Chef", "rarity": 1, "xp": 0.1, "colors": { "White": Color("34406b"), "Red": Color("ff6b57") } },
 		{ "id": "chef_candy", "driver": "driver_chef", "name": "Candy Chef", "rarity": 2, "xp": 0.25, "extras": ["headphones"], "colors": { "White": Color("ff9ed2"), "Red": Color("35c9bd"), "Hair": Color("7a3fd0") } },
 		{ "id": "chef_gold", "driver": "driver_chef", "name": "Five Star Chef", "rarity": 3, "xp": 0.5, "extras": ["crown", "cape"], "colors": { "White": Color("ffd24a"), "Red": Color("7a3fd0") } },

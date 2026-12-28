@@ -26,7 +26,7 @@ func _initialize() -> void:
 	photo.add_child(camera)
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for id: String in Catalog.all_ids() + ["toolbox"]:
+	for id: String in Catalog.all_ids() + ["toolbox", "coin"] + Array(Items.MODELS):
 		if not only.is_empty() and not only.has(id):
 			continue
 		var item := Catalog.find(id)
@@ -65,6 +65,16 @@ func _initialize() -> void:
 					thing.get_node(part).visible = part == "Happy"
 				at = Vector3(0, 1.22, 0)
 				eye = Vector3(-1.3, 1.8, -5.0)
+			_ when id != "toolbox": # Power-ups and the coin.
+				thing = Node3D.new()
+				var goody := Models.make(id)
+				thing.add_child(goody)
+				goody.rotation.y = -PI * 0.5 if id == "rocket" else 0.0 if id in ["glove", "hook"] else PI
+				var box := AABB()
+				for mi: MeshInstance3D in goody.find_children("*", "MeshInstance3D", true, false):
+					box = goody.transform * mi.transform * mi.mesh.get_aabb() if box.size == Vector3.ZERO else box.merge(goody.transform * mi.transform * mi.mesh.get_aabb())
+				at = box.get_center()
+				eye = at + Vector3(-1.4, 1.3, -4.0).normalized() * box.size.length() * 2.5
 			_:
 				thing = Models.make("toolbox")
 				at = Vector3(0, 0.62, 0)

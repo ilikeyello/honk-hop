@@ -43,6 +43,13 @@ static func flat() -> StandardMaterial3D:
 	return _flat
 
 
+## See-through version, for rivals that block your view. One per car.
+static func ghost() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://art/see_through.gdshader")
+	return m
+
+
 ## Unlit version for stars, flames and sparkles.
 static func bright() -> StandardMaterial3D:
 	if _bright == null:
@@ -79,51 +86,55 @@ static func _vertex_painted() -> StandardMaterial3D:
 ## tools/blender/build_assets.py reads these same lines.
 const BLENDER := {
 	# Repainted per car / driver:
-	"Paint": Color("ee3d3a"),
-	"Trim": Color("fff3e2"),
-	"Suit": Color("3d6fd6"),
-	"SuitTrim": Color("ffc83d"),
+	"Paint": Color("e5383b"),
+	"Trim": Color("fbf4e6"),
+	"Suit": Color("2f73e0"),
+	"SuitTrim": Color("ffc62e"),
+	"Band": Color("f6f3ee"),
+	"Navy": Color("34406b"),
 	# Cars and road:
-	"Tyre": Color("33343c"),
-	"Rim": Color("d5d8e0"),
-	"Dark": Color("2a2b33"),
-	"Glass": Color("3b3a55"),
-	"Lamp": Color("ffe27a"),
-	"TailLamp": Color("ff3b3b"),
-	"Metal": Color("9aa0ae"),
-	"Concrete": Color("c9c7c4"),
+	"Tyre": Color("2b2c34"),
+	"Rim": Color("e9edf4"),
+	"Dark": Color("3a3d49"),
+	"Glass": Color("6fc9d6"),
+	"Lamp": Color("fff2c2"),
+	"TailLamp": Color("ff5a4d"),
+	"Metal": Color("a9b1c0"),
+	"Concrete": Color("cfcbc8"),
 	"ConcreteDark": Color("a5a3a6"),
 	# Road work:
-	"Orange": Color("ff7a1f"),
-	"White": Color("f7f5f0"),
-	"Red": Color("e23434"),
-	"Yellow": Color("ffc91f"),
-	"Blue": Color("2467d8"),
-	"Green": Color("2f8f63"),
+	"Orange": Color("ff7d26"),
+	"White": Color("f6f3ee"),
+	"Red": Color("e5383b"),
+	"Yellow": Color("ffc62e"),
+	"Blue": Color("2f73e0"),
+	"Green": Color("3f9a4e"),
 	"Oil": Color("23202e"),
 	"OilShine": Color("6a56a8"),
-	"Wood": Color("cf9a62"),
-	"WoodDark": Color("a87245"),
+	"Wood": Color("c98a4b"),
+	"WoodDark": Color("94602f"),
 	# People:
-	"Skin": Color("f6c29c"),
-	"SkinDeep": Color("a86b45"),
-	"SkinTan": Color("dba070"),
+	"Skin": Color("f6cda4"),
+	"SkinDeep": Color("9a6242"),
+	"SkinTan": Color("d99c6c"),
 	"Nose": Color("e8967a"),
-	"Hair": Color("6b4027"),
+	"Hair": Color("7a4526"),
 	"Beard": Color("d9682f"),
-	"Frog": Color("6cc24a"),
-	"FrogLight": Color("b8e986"),
+	"Frog": Color("5fbf4a"),
+	"FrogLight": Color("bdea86"),
 	"Mint": Color("8fd8c4"),
-	"Eye": Color("26222b"),
+	"Eye": Color("3b2a33"),
 	# Goodies:
-	"Glow": Color("3dfff0"),
+	"Glow": Color("4ff3e6"),
 	"Purple": Color("8a4fe0"),
-	"Gold": Color("ffc933"),
+	"Gold": Color("ffc62e"),
 	"GoldDark": Color("e8902a"),
 	# City:
-	"Wall": Color("e8876a"),
+	"Wall": Color("24b3ad"),
+	"WallDark": Color("1b8580"), ## These two always follow Wall (see Models).
+	"WallLight": Color("62d3cd"),
 	"WallTrim": Color("fbeedd"),
-	"Window": Color("4a6d9c"),
+	"Window": Color("8fdcec"),
 	"WindowLit": Color("ffe3a0"),
 	"Awning": Color("e2504a"),
 	"Roof": Color("6d5f73"),
@@ -131,8 +142,8 @@ const BLENDER := {
 	"Teal": Color("35c9bd"),
 	"Dough": Color("dda15a"),
 	"Night": Color("343850"),
-	"Leaf": Color("5fbf5a"),
-	"LeafLight": Color("86d66a"),
+	"Leaf": Color("3f9a4e"),
+	"LeafLight": Color("55b85c"),
 }
 
 static var _solids := {}

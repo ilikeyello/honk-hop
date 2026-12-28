@@ -22,6 +22,8 @@ var _wind: SpeedFx
 var _rush := 0.0        # 0..1, how hard the car is boosting.
 var _tuck := 0.0        # 0..1, how deep it sits in somebody's slipstream.
 var _shadow: MeshInstance3D
+var _ghost: ShaderMaterial
+var _faded := 0.0      # 1 = see-through, because it's in front of your view.
 
 var _lane_tween: Tween
 var _lane_target := 0
@@ -67,6 +69,7 @@ func dress(look: Dictionary) -> void:
 	_car.add_child(_driver)
 	_head = _driver.get_node("Head")
 	_wheels.clear()
+	_faded = 0.01 # Makes the next fade() start clean with the new meshes.
 	for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
 		_wheels.append(_car.get_node(part))
 
@@ -104,6 +107,21 @@ func draw_state(s: RacerState, track: Track, tick_fraction: float, rival: float,
 	_shadow.position.y = 0.05 - h
 	_shadow.scale = Vector3.ONE * clampf(1.0 - h * 0.12, 0.5, 1.0)
 	_shadow.visible = h > 0.25
+
+
+## A rival between you and the camera turns see-through, so you can always see
+## your own car.
+func fade(in_the_way: bool, dt: float) -> void:
+	var before := _faded
+	_faded = move_toward(_faded, 1.0 if in_the_way else 0.0, dt * 6.0)
+	if is_equal_approx(before, _faded):
+		return
+	if _ghost == null:
+		_ghost = Palette.ghost()
+	_ghost.set_shader_parameter(&"keep", lerpf(1.0, 0.2, _faded))
+	var cover: Material = _ghost if _faded > 0.0 else null
+	for mi: MeshInstance3D in _rig.find_children("*", "MeshInstance3D", true, false):
+		mi.material_override = cover
 
 
 # --- Reactions, called by game.gd ------------------------------------------------

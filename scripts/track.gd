@@ -20,9 +20,9 @@ const MODEL_NAMES := {
 	_K.BUS: "bus", _K.RAMP: "ramp", _K.SPILL: "puddle", _K.ITEM: "item_box",
 }
 const TOWN_CARS: Array[String] = ["car_sedan", "car_taxi", "car_pickup", "car_van"]
-const CAR_PAINTS: Array[Color] = [Color("4f9fe8"), Color("ffc531"), Color("e8743b"), Color("57b06c"), Color("c86fd6"), Color("f2efe9")]
+const CAR_PAINTS: Array[Color] = [Color("2f73e0"), Color("ffc62e"), Color("ff7d26"), Color("3f9a4e"), Color("8f72be"), Color("f6f3ee")]
 const BUS_PAINTS: Array[Color] = [Color("ff9a2e"), Color("ffc531"), Color("3fa7a0"), Color("e0574f")]
-const WALLS: Array[Color] = [Color("e8876a"), Color("f0b76b"), Color("7fb0c9"), Color("d98ba0"), Color("9fc08a"), Color("c9a7d8"), Color("e6d3b3")]
+const WALLS: Array[Color] = [Color("44bcb7"), Color("f49a58"), Color("7d5bb5"), Color("e57673"), Color("68a5e2"), Color("efc566"), Color("73c18b")]
 const AWNINGS: Array[Color] = [Color("e2504a"), Color("2f8f63"), Color("2f74e8"), Color("8a4fe0")]
 var length := 0.0
 
@@ -414,6 +414,9 @@ func _build_street_things(from: float, to: float, side: float) -> void:
 	var trees: Array[Transform3D] = []
 	var hydrants: Array[Transform3D] = []
 	var benches: Array[Transform3D] = []
+	var bins: Array[Transform3D] = []
+	var stacks: Array[Transform3D] = []
+	var stops: Array[Transform3D] = []
 	var d := from + (0.0 if side < 0.0 else 15.0)
 	while d < to:
 		lamps.append(_beside(d, side, ROAD_HALF + 0.9))
@@ -426,11 +429,22 @@ func _build_street_things(from: float, to: float, side: float) -> void:
 			benches.append(seat)
 		if _rng.randf() < 0.5:
 			hydrants.append(_beside(d + 5.0, side, ROAD_HALF + 0.9))
+		elif _rng.randf() < 0.4:
+			stacks.append(_beside(d + 5.0, side, ROAD_HALF + 1.0))
+		if _rng.randf() < 0.45:
+			bins.append(_beside(d + 1.6, side, ROAD_HALF + 1.0))
+		if _rng.randf() < 0.16:
+			var stop := _beside(d + 14.6, side, ROAD_HALF + 2.2)
+			stop.basis = stop.basis.rotated(Vector3.UP, PI * 0.5)
+			stops.append(stop)
 		d += 30.0
 	_scatter(Models.mesh("street_lamp"), lamps)
 	_scatter(Models.mesh("tree"), trees)
 	_scatter(Models.mesh("hydrant"), hydrants)
 	_scatter(Models.mesh("bench"), benches)
+	_scatter(Models.mesh("bin"), bins)
+	_scatter(Models.mesh("tyres"), stacks)
+	_scatter(Models.mesh("bus_stop"), stops)
 
 
 ## Hazy towers far away, so the city never seems to end.

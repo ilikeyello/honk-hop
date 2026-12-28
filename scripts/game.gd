@@ -266,6 +266,9 @@ func _process(dt: float) -> void:
 		var r := sim.racers[i]
 		var pace := (sim.speed_bonus(r) - 1.0) / maxf(Tuning.num("dodge_bonus"), 0.01)
 		_karts[i].draw_state(r, _track, t, _rival_ahead(r), pace, dt)
+		var behind := sim.racers[0].track_distance - r.track_distance
+		_karts[i].fade(i > 0 and behind > 1.0 and behind < 10.0 and sim.racers[0].finish_time < 0.0 \
+				and absf(_karts[i].lane_visual - _karts[0].lane_visual) < 0.8, dt)
 		if r.grounded and r.effects & RacerState.Effect.BOOST:
 			_trail.burn(i, r.track_distance, _karts[i].global_transform)
 	_track.animate(sim.time)

@@ -3,8 +3,7 @@ class_name Models
 ## Materials are matched by NAME ("Paint", "Trim", "Tyre"...), so any new car or
 ## driver works with every colour scheme.
 ##
-## Each part is baked into one mesh with painted corners plus a soft dark-to-light
-## fade from the ground up. That keeps the look consistent and is cheap on phones.
+## Each part is baked into one mesh with flat colours, which is cheap on phones.
 
 const FOLDER := "res://art/models/%s.glb"
 
@@ -19,6 +18,8 @@ static func make(model: String, colors := {}) -> Node3D:
 		if not _baked.has(key):
 			_baked[key] = _bake([[mi.mesh, Transform3D.IDENTITY]], colors)
 		mi.mesh = _baked[key]
+	for part in node.find_children("*", "", true, false):
+		part.owner = null # So parts can be hung on other parts.
 	return node
 
 
@@ -39,7 +40,7 @@ static func car(look: Dictionary) -> Node3D:
 
 
 ## Where a crown sits, measured from the chin.
-const HEAD_TOPS := { "driver_rookie": 0.82, "driver_chef": 1.24, "driver_viking": 0.95, "driver_froggy": 0.86, "driver_robo": 0.72, "driver_astro": 0.86 }
+const HEAD_TOPS := { "driver_rookie": 0.7, "driver_chef": 1.05, "driver_viking": 0.7, "driver_froggy": 0.68, "driver_robo": 0.64, "driver_astro": 0.7 }
 
 
 ## A driver in their style. `standing` = out of the car, with arms and legs.
@@ -79,16 +80,6 @@ static func _paint_key(colors: Dictionary) -> String:
 
 
 static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
-	var low := INF
-	var high := -INF
-	for part: Array in parts:
-		var box: AABB = part[1] * (part[0] as Mesh).get_aabb()
-		low = minf(low, box.position.y)
-		high = maxf(high, box.end.y)
-	if low < -3.0: # Buildings reach underground.
-		low = 0.0
-	var fade := clampf(high - low, 0.3, 4.0)
-
 	var out := ArrayMesh.new()
 	for glowing: bool in [false, true]:
 		var verts := PackedVector3Array()
@@ -102,15 +93,18 @@ static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
 				if (slot == "Glow") != glowing:
 					continue
 				var color: Color = colors.get(slot, Palette.BLENDER[slot])
+				if slot == "WallDark": # Houses: one colour in three shades.
+					color = (colors.get("Wall", Palette.BLENDER.Wall) as Color).darkened(0.28)
+				elif slot == "WallLight":
+					color = (colors.get("Wall", Palette.BLENDER.Wall) as Color).lightened(0.32)
 				var arrays := source.surface_get_arrays(s)
 				var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 				var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 				var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 				for i in index:
-					var at := where * v[i]
-					verts.append(at)
+					verts.append(where * v[i])
 					normals.append(where.basis * n[i])
-					paint.append(color if glowing else color.darkened(0.2 * (1.0 - clampf((at.y - low) / fade, 0.0, 1.0))))
+					paint.append(color)
 		if verts.is_empty():
 			continue
 		var built := []

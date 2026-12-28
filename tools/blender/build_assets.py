@@ -2,8 +2,14 @@
   * In Blender: Scripting tab > Open this file > Run.
   * Command line: blender --background --python build_assets.py
 
-Each model is its own collection. Materials are named after the colours in
-art/palette.gd, so the game can repaint karts per driver. Front of a kart = +Y.
+ONE RECIPE FOR EVERYTHING, so all models look like one set:
+  * Flat sides and crisp edges. Every block has the same cut corners.
+  * The same chunky 12-sided wheel, the same glass, lamps and metal.
+  * A few big shapes in 2 to 4 colours from art/palette.gd. No tiny bits.
+  * Every driver is the same body and head. Only outfit and headgear change.
+
+Materials are named after the colours in art/palette.gd, so the game can repaint
+cars and drivers. Front of a car or driver = +Y. Front of houses and signs = -Y.
 """
 import bpy, bmesh, math, os, re, sys
 from mathutils import Matrix, Vector
@@ -29,7 +35,7 @@ def material(name):
         m.use_nodes = True
         b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
         b.inputs["Base Color"].default_value = lin(COLORS[name])
-        b.inputs["Roughness"].default_value = .7
+        b.inputs["Roughness"].default_value = .85
         m.diffuse_color = lin(COLORS[name])
     return m
 
@@ -39,7 +45,6 @@ class Part:
 
     def __init__(self, name, origin=(0, 0, 0)):
         self.name, self.origin, self.bm, self.mats = name, Vector(origin), bmesh.new(), []
-        self.soft = 46
 
     def _add(self, bm, color, matrix):
         if color not in self.mats:
@@ -63,32 +68,34 @@ class Part:
             m = m @ Matrix.Rotation(math.radians(deg), 4, axis)
         return m
 
-    def box(self, at, size, color, bevel=.05, taper=(1, 1), rot=()):
+    def box(self, at, size, color, cut=None, top=(1, 1), rot=(), shift=(0, 0)):
+        """A block with cut corners. top = how much smaller (or bigger) its top is."""
         bm = bmesh.new()
         bmesh.ops.create_cube(bm, size=1)
         for v in bm.verts:
-            k = taper if v.co.z > 0 else (1, 1)
-            v.co = Vector((v.co.x * size[0] * k[0], v.co.y * size[1] * k[1], v.co.z * size[2]))
-        if bevel:
-            bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(bevel, min(size) * .4), segments=1, affect="EDGES")
+            k, o = (top, shift) if v.co.z > 0 else ((1, 1), (0, 0))
+            v.co = Vector((v.co.x * size[0] * k[0] + o[0], v.co.y * size[1] * k[1] + o[1], v.co.z * size[2]))
+        cut = min(.055, min(size) * .22) if cut is None else min(cut, min(size) * .4)
+        if cut:
+            bmesh.ops.bevel(bm, geom=list(bm.edges), offset=cut, segments=1, affect="EDGES")
         return self._add(bm, color, self._mx(at, rot))
 
-    def cyl(self, at, r1, r2, h, color, sides=10, rot=(), bevel=0):
+    def cyl(self, at, r1, r2, h, color, sides=10, rot=(), cut=0):
         bm = bmesh.new()
         bmesh.ops.create_cone(bm, cap_ends=True, segments=sides, radius1=r1, radius2=r2, depth=h)
-        if bevel:
+        if cut:
             rims = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-5]
-            bmesh.ops.bevel(bm, geom=rims, offset=bevel, segments=1, affect="EDGES")
+            bmesh.ops.bevel(bm, geom=rims, offset=cut, segments=1, affect="EDGES")
         return self._add(bm, color, self._mx(at, rot))
 
-    def ball(self, at, r, color, u=10, v=7, rot=()):
+    def ball(self, at, r, color, u=8, v=5, rot=()):
         r = (r, r, r) if isinstance(r, (int, float)) else r
         bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=u, v_segments=v, radius=1)
+        bmesh.ops.create_uvsphere(bm, u_segments=min(u, 8), v_segments=min(v, 6), radius=1)
         bm.transform(Matrix.Diagonal((*r, 1)))
         return self._add(bm, color, self._mx(at, rot))
 
-    def lathe(self, at, profile, sides=14, rot=()):
+    def lathe(self, at, profile, sides=12, rot=()):
         """profile: [(radius, height, colour of the band up to the next point)]"""
         bm = bmesh.new()
         rings = []
@@ -137,12 +144,38 @@ class Part:
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         return self._add(bm, color, self._mx(at, rot))
 
+    def skin(self, rings, color):
+        """Joins outlines that have the same number of points."""
+        bm = bmesh.new()
+        r = [[bm.verts.new(p) for p in ring] for ring in rings]
+        n = len(rings[0])
+        for a, b in zip(r, r[1:]):
+            for i in range(n):
+                bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+        bm.faces.new(r[0]); bm.faces.new(r[-1][::-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        return self._add(bm, color, Matrix())
+
+    def hull(self, sections, color, x=0):
+        """Car body: (y, half width bottom, half width belt, half width top, z bottom, z belt, z top)"""
+        return self.skin([[(x - b, y, z0), (x + b, y, z0), (x + m, y, z1), (x + t, y, z2), (x - t, y, z2), (x - m, y, z1)] for y, b, m, t, z0, z1, z2 in sections], color)
+
+    def pane(self, a, b, c, d, color, u=(.08, .92), v=(.1, .9), out=.014):
+        """A window on a sloped side. Corners from outside: bottom left, bottom right, top right, top left."""
+        a, b, c, d = map(Vector, (a, b, c, d))
+        q = [a.lerp(b, i).lerp(d.lerp(c, i), j) for i, j in ((u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1]))]
+        n = (q[1] - q[0]).cross(q[3] - q[0]).normalized() * out
+        return self.skin([[p - n for p in q], [p + n for p in q]], color)
+
+    def mirror(self, fn):
+        """The same thing on the left (-1) and on the right (1)."""
+        fn(-1); fn(1)
+        return self
+
     def build(self, collection):
         me = bpy.data.meshes.new(self.name)
-        for f in self.bm.faces:
-            f.smooth = True
         self.bm.to_mesh(me); self.bm.free()
-        me.set_sharp_from_angle(angle=math.radians(self.soft))  # Soft bevels, crisp big shapes.
+        me.shade_flat()
         for c in self.mats:
             me.materials.append(material(c))
         ob = bpy.data.objects.new(self.name, me)
@@ -153,185 +186,171 @@ class Part:
 
 X90, Y90 = (("X", 90),), (("Y", 90),)
 
-# Style: chunky low poly. Big simple shapes, soft bevelled edges, flat colours.
 # Obstacle colours are a code for the player:
 #   ORANGE + white = jump it      BLUE = duck under
 #   YELLOW + black = jump or duck RED + white = go around
 
 # ------------------------------------------------------------------ Cars ---
 # A car has: Body, 4 wheels, and an empty called Seat where any driver sits.
+# They're all open on top, so you always see who is driving.
 
 def wheel(name, at, r, w):
-    p = Part(name, at)
-    s = w / 2
-    half = [(0, s * .72, "Rim"), (r * .5, s * .72, "Rim"), (r * .58, s * .96, "Tyre"), (r * .86, s, "Tyre"), (r, s * .74, "Tyre")]
-    colors = [c for _, _, c in half]
-    p.lathe((0, 0, 0), half + [(a, -h, colors[max(0, len(half) - 2 - i)]) for i, (a, h, _) in enumerate(reversed(half))], 14, Y90)
-    for side in (-1, 1):  # One dark slot, so you can see it spin.
-        p.box((side * s * .73, 0, 0), (.03, r * .8, r * .16), "Metal", 0)
-    p.soft = 40
+    p = Part(name, at).cyl((0, 0, 0), r, r, w, "Tyre", 12, Y90, r * .16)
+    for s in (-1, 1):
+        p.cyl((s * (w / 2 - .01), 0, 0), r * .54, r * .47, .05, "Rim", 8, (("Y", 90 * s),))
+        p.box((s * (w / 2 + .015), 0, 0), (.03, r * .72, r * .17), "Metal", 0)      # One bar, so you can see it spin.
     return p
 
 
-def seat(at):
-    return ("Seat", at)
-
-
-def car_formula():
-    b = Part("Body")
-    b.loft([(1.62, .13, .2, .33), (1.3, .2, .2, .45), (.7, .31, .2, .66), (.35, .37, .2, .74), (-.45, .4, .2, .74), (-1.15, .27, .24, .62)], "Paint", .32)
-    for s in (-1, 1):
-        b.loft([(.3, .2, .24, .6), (.05, .24, .2, .66), (-.6, .22, .2, .6), (-1.05, .1, .26, .46)], "Paint", .3, x=s * .52)
-        b.box((s * .55, .3, .43), (.28, .06, .24), "Dark", 0)                                          # Side intakes.
-        b.box((s * .86, 1.42, .3), (.07, .46, .3), "Paint", .03, (1, .55))                             # Front wing ends.
-        b.box((s * .28, 1.4, .24), (.05, .2, .14), "Dark", 0)
-        b.box((s * .74, -1.3, .98), (.07, .46, .46), "Paint", .03)                                     # Rear wing ends.
-        b.box((s * .16, -1.2, .78), (.07, .2, .5), "Dark", 0)
-        for y in (.86, 1.04):                                                                          # Suspension.
-            b.box((s * .48, y, .42), (.6, .05, .05), "Dark", 0, rot=(("Z", s * (y - .95) * 70),))
-        b.box((s * .55, -.92, .45), (.5, .07, .07), "Dark", 0)
-        b.box((s * .47, .5, .8), (.2, .07, .1), "Paint", .02).box((s * .4, .5, .74), (.12, .04, .04), "Dark", 0)
-    b.box((0, 1.5, .17), (1.72, .36, .06), "Paint", .02)                                               # Front wing.
-    b.box((0, 1.4, .29), (1.6, .15, .04), "Trim", 0, rot=(("X", 14),))
-    b.box((0, -1.3, 1.12), (1.48, .36, .07), "Paint", .02, rot=(("X", 8),))                            # Rear wing.
-    b.box((0, -1.36, .9), (1.44, .22, .05), "Trim", 0)
-    b.loft([(1.28, .07, .44, .475), (.7, .1, .64, .685), (.42, .11, .7, .745)], "Trim")                # Nose stripe.
-    b.loft([(-.62, .2, .7, 1.12), (-.95, .12, .64, .96), (-1.2, .05, .6, .72)], "Paint", .3)           # Air box.
-    b.box((0, -.6, .97), (.2, .05, .17), "Dark", 0, (.55, 1))
-    b.cyl((0, -.12, .735), .36, .34, .07, "Dark", 10)                                                  # Cockpit.
-    b.loft([(.5, .15, .7, .76), (.34, .3, .7, .92), (.25, .31, .72, .94)], "Glass", .25)               # Windscreen.
-    return [b, wheel("WheelFL", (-.8, .95, .36), .36, .4), wheel("WheelFR", (.8, .95, .36), .36, .4),
-            wheel("WheelRL", (-.8, -.9, .42), .42, .5), wheel("WheelRR", (.8, -.9, .42), .42, .5), seat((0, -.14, .72))]
-
-
-def car_hotrod():
-    b = Part("Body")
-    b.loft([(1.42, .34, .26, .7), (1.3, .4, .22, .8), (.45, .46, .22, .84), (.2, .56, .22, .86), (-1.1, .58, .24, .86), (-1.3, .5, .3, .74)], "Paint", .22)
-    b.box((0, 1.42, .52), (.52, .08, .36), "Dark", .03).box((0, 1.46, .52), (.05, .06, .36), "Rim", 0)
-    b.box((0, .85, .92), (.42, .5, .2), "Metal", .04).box((0, .85, 1.08), (.3, .4, .16), "Dark", .04, (1.25, 1.1))   # Engine.
-    b.box((0, 1.42, .2), (1.3, .14, .12), "Rim", .04)
-    for s in (-1, 1):
-        b.cyl((s * .42, 1.4, .62), .13, .13, .12, "Lamp", 10, X90)
-        b.box((s * .18, .3, .875), (.1, 2.2, .03), "Trim", 0) if False else b.box((s * .16, -.95, .875), (.12, .66, .03), "Trim", 0)
-        for k in range(3):
-            b.cyl((s * .52, 1.0 - k * .22, .62), .055, .055, .3, "Rim", 6, Y90)
-        b.cyl((s * .62, -.2, .3), .08, .08, 1.3, "Rim", 8, X90)
-        b.box((s * .46, -1.31, .62), (.2, .05, .12), "TailLamp", 0)
-        b.box((s * .6, -.88, .82), (.4, 1.0, .12), "Paint", .05, (.9, .7))                             # Rear arches.
-    b.cyl((0, -.12, .85), .4, .38, .07, "Dark", 10)
-    b.box((0, -.62, .98), (.8, .16, .34), "Trim", .06, (.8, .7))
-    b.box((0, .36, .98), (.8, .04, .24), "Glass", 0, (.9, 1), rot=(("X", 18),))
-    return [b, wheel("WheelFL", (-.72, 1.0, .33), .33, .34), wheel("WheelFR", (.72, 1.0, .33), .33, .34),
-            wheel("WheelRL", (-.78, -.88, .47), .47, .56), wheel("WheelRR", (.78, -.88, .47), .47, .56), seat((0, -.14, .82))]
-
 def wheels(fx, fy, fr, fw, rx, ry, rr, rw):
-    """Default wheels. They also mark where any other wheels go, and how big."""
+    """Normal wheels. They also mark where any other wheels go, and how big."""
     return [wheel("WheelFL", (-fx, fy, fr), fr, fw), wheel("WheelFR", (fx, fy, fr), fr, fw),
             wheel("WheelRL", (-rx, ry, rr), rr, rw), wheel("WheelRR", (rx, ry, rr), rr, rw)]
 
 
-def cockpit(b, z, y=-.12, r=.38):
-    return b.cyl((0, y, z), r, r * .94, .07, "Dark", 10)
+def arches(p, x, front, rear, w=.3):
+    """Dark holes behind the wheels."""
+    for y, r in (front, rear):
+        p.mirror(lambda k: p.cyl((k * x, y, r), r + .06, r + .06, w, "Dark", 12, Y90))
 
 
-def car_muscle():
-    """Long hood, fat hips, big scoop."""
-    b = Part("Body")
-    b.loft([(1.52, .56, .26, .62), (1.42, .64, .2, .72), (.5, .66, .2, .78), (.3, .66, .2, .8), (-.7, .72, .2, .84), (-1.2, .7, .22, .84), (-1.42, .62, .32, .78)], "Paint", .2)
-    b.box((0, 1.5, .5), (1.0, .08, .2), "Dark", .02)
-    for s in (-1, 1):
-        b.box((s * .44, 1.54, .5), (.2, .06, .16), "Lamp", 0).box((s * .46, -1.44, .6), (.3, .05, .12), "TailLamp", 0)
-        b.loft([(-.35, .1, .3, .8), (-.6, .17, .3, .94), (-1.1, .17, .3, .94), (-1.35, .1, .36, .8)], "Paint", .3, x=s * .7)
-        b.box((s * .2, .85, .785), (.16, 1.3, .03), "Trim", 0).box((s * .2, -1.05, .85), (.16, .6, .03), "Trim", 0)
-        b.cyl((s * .72, .1, .26), .07, .07, 1.0, "Rim", 8, X90)
-    b.box((0, .85, .88), (.4, .56, .2), "Dark", .04, (.8, .7)).box((0, 1.12, .9), (.32, .06, .12), "Metal", 0)
-    b.box((0, -1.34, .96), (1.36, .26, .07), "Trim", .02, rot=(("X", -10),))
-    b.box((0, -.6, 1.0), (.86, .2, .36), "Paint", .06, (.8, .6)).box((0, .34, .94), (.96, .05, .26), "Glass", 0, (.88, 1), rot=(("X", 24),))
-    return [cockpit(b, .82)] + wheels(.8, 1.0, .37, .38, .86, -.86, .45, .52) + [seat((0, -.14, .8))]
+def stripe(p, pts, x0, x1, color, up=.014):
+    """Paint stripe that follows the body. pts: (y, z)"""
+    for (y0, z0), (y1, z1) in zip(pts, pts[1:]):
+        p.skin([[(x0, y0, z0 - .03), (x1, y0, z0 - .03), (x1, y0, z0 + up), (x0, y0, z0 + up)], [(x0, y1, z1 - .03), (x1, y1, z1 - .03), (x1, y1, z1 + up), (x0, y1, z1 + up)]], color)
+
+
+def wing(p, y, z, w, d, color, ends, post):
+    p.box((0, y, z), (w, d, .08), color, .02, rot=(("X", 6),))
+    p.mirror(lambda k: p.box((k * w / 2, y, z + .02), (.07, d + .12, .26), ends, .02).box((k * w * .24, y + .02, (z + post) / 2), (.08, .16, z - post), "Dark", 0))
+
+
+def cockpit(p, z, y, r, glass=None):
+    """Dark hole for the driver. glass = (y, z, width) of the windscreen."""
+    p.cyl((0, y, z), r, r * .94, .06, "Dark", 8)
+    if glass:
+        p.box((0, glass[0], glass[1]), (glass[2], .06, .26), "Glass", .02, (.84, 1), (("X", 26),))
+
+
+def lamps(p, x, y, z, r=.11):
+    p.mirror(lambda k: p.cyl((k * x, y, z), r, r, .1, "Lamp", 8, X90))
+
+
+def tails(p, x, y, z, w=.28):
+    p.mirror(lambda k: p.box((k * x, y, z), (w, .07, .13), "TailLamp", .015))
+
+
+def car_formula():
+    p = Part("Body")
+    p.hull([(1.7, .1, .12, .08, .2, .28, .34), (.75, .24, .3, .18, .18, .42, .62), (.3, .34, .42, .3, .16, .46, .74), (-.5, .36, .44, .32, .16, .48, .76), (-1.3, .18, .22, .14, .24, .42, .6)], "Paint")
+    p.mirror(lambda k: p.hull([(.42, .16, .2, .14, .18, .4, .56), (-.35, .22, .26, .16, .16, .42, .6), (-.85, .12, .14, .08, .2, .36, .46)], "Paint", k*.56))
+    p.mirror(lambda k: p.box((k*.56, .425, .39), (.24, .04, .2), "Dark", cut=0))
+    p.mirror(lambda k: p.box((k*.5, 1.0, .4), (.66, .07, .07), "Dark", cut=0).box((k*.5, -.95, .44), (.66, .09, .09), "Dark", cut=0))
+    p.box((0, 1.66, .16), (1.84, .4, .07), "Paint", cut=.02); p.mirror(lambda k: p.box((k*.9, 1.64, .27), (.07, .48, .28), "Trim", top=(1, .7), cut=.02))
+    p.hull([(-.42, .2, .22, .14, .7, .9, 1.16), (-.75, .16, .18, .1, .66, .84, 1.08), (-1.3, .06, .07, .04, .56, .62, .7)], "Paint"); p.box((0, -.415, 1.0), (.2, .03, .18), "Dark", cut=0)
+    stripe(p, [(1.66, .345), (.75, .62), (.42, .71)], -.08, .08, "Trim")
+    wing(p, -1.42, 1.06, 1.5, .42, "Paint", "Trim", .5); p.box((0, -1.5, .42), (.3, .1, .14), "TailLamp", cut=.02)
+    p.cyl((0, -.02, .76), .36, .34, .06, "Dark", 8); p.box((0, .4, .8), (.5, .06, .16), "Glass", top=(.8, 1), cut=.015, rot=(("X", 25),))
+    return [p] + wheels(.86, 1.0, .37, .4, .86, -.95, .43, .5) + [("Seat", (0, -.05, .74))]
 
 
 def car_exotic():
-    """Low wedge with a giant wing."""
-    b = Part("Body")
-    b.loft([(1.66, .5, .17, .24), (1.3, .68, .16, .42), (.55, .74, .16, .6), (-.2, .76, .16, .72), (-1.0, .74, .18, .74), (-1.36, .66, .26, .62)], "Paint", .22)
-    for s in (-1, 1):
-        b.loft([(.2, .06, .24, .56), (-.3, .14, .22, .74), (-1.0, .16, .24, .78), (-1.3, .08, .3, .62)], "Paint", .3, x=s * .74)
-        b.box((s * .8, .12, .44), (.12, .1, .26), "Dark", 0, rot=(("Z", s * 20),))
-        b.box((s * .46, 1.34, .42), (.34, .08, .05), "Lamp", 0, rot=(("Z", -s * 16), ("X", -20)))
-        b.box((s * .5, -1.38, .5), (.36, .05, .06), "TailLamp", 0)
-        b.box((s * .5, -1.16, .92), (.06, .2, .44), "Dark", 0)
-        b.box((s * .88, -1.24, 1.18), (.06, .5, .26), "Trim", .02)
-        b.box((s * .3, .95, .53), (.2, .5, .03), "Dark", 0, rot=(("X", -11),))
-        b.cyl((s * .14, -1.4, .4), .08, .08, .14, "Metal", 8, X90)
-    b.box((0, -1.24, 1.16), (1.74, .4, .06), "Paint", .02, rot=(("X", 8),))
-    b.box((0, 1.5, .16), (1.4, .4, .04), "Dark", 0)
-    b.loft([(.5, .3, .56, .62), (.3, .36, .6, .88), (.22, .36, .62, .9)], "Glass", .25)
-    b.loft([(-.52, .3, .7, 1.02), (-.9, .22, .7, .9), (-1.2, .12, .66, .74)], "Paint", .3)
-    b.box((0, -.86, .93), (.24, .3, .03), "Trim", 0, rot=(("X", 14),))
-    return [cockpit(b, .7, -.12, .35)] + wheels(.78, 1.0, .35, .36, .82, -.9, .4, .5) + [seat((0, -.14, .68))]
-
-
-def car_icecream():
-    """An ice cream truck. The wipers never miss a spot."""
-    b = Part("Body")
-    b.box((0, .75, .5), (1.2, 1.3, .56), "Paint", .12, (.94, .9)).box((0, -.2, .46), (1.24, 1.0, .5), "Paint", .06)
-    b.box((0, -.98, .9), (1.36, .86, 1.3), "White", .1).box((0, -.98, .5), (1.4, .9, .4), "Paint", .06)
-    for i in range(7):
-        x = -.6 + i * .2
-        b.box((x, -.45, 1.42), (.2, .3, .05), "Trim" if i % 2 else "Pink", 0, rot=(("X", 24),))
-    for s in (-1, 1):
-        b.cyl((s * .4, 1.4, .54), .13, .13, .1, "Lamp", 10, X90).box((s * .46, -1.42, .5), (.18, .05, .14), "TailLamp", 0)
-        b.box((s * .71, -.98, 1.12), (.04, .56, .4), "Glass", 0)
-        b.box((s * .16, .5, .97), (.03, .03, .26), "Dark", 0, rot=(("Y", s * 34),))
-    b.box((0, 1.42, .3), (1.24, .1, .14), "Rim", .04).box((0, .42, .92), (.96, .05, .3), "Glass", 0, (.9, 1), rot=(("X", 14),))
-    b.cyl((0, -.98, 1.78), .06, .24, .5, "Dough", 9).ball((0, -.98, 2.14), (.28, .28, .24), "Pink", 9, 6).ball((0, -.98, 2.36), (.2, .2, .18), "White", 8, 5).ball((0, -.98, 2.56), .07, "Red", 7, 5)
-    return [cockpit(b, .74)] + wheels(.68, .9, .34, .32, .72, -.88, .36, .36) + [seat((0, -.14, .72))]
+    """Low roadster with a big wing."""
+    p = Part("Body")
+    p.hull([(1.78, .62, .72, .56, .2, .32, .42), (1.5, .74, .9, .68, .16, .42, .56), (.95, .78, .98, .74, .16, .5, .7), (.4, .78, .94, .76, .16, .52, .8), (-.55, .8, .98, .76, .16, .54, .86), (-1.15, .8, 1.02, .74, .18, .56, .9), (-1.6, .72, .92, .62, .26, .58, .82), (-1.72, .62, .78, .54, .36, .56, .72)], "Paint")
+    p.box((0, 1.74, .17), (1.6, .34, .07), "Dark", cut=.02).box((0, 1.77, .32), (.7, .06, .12), "Dark", cut=0)
+    p.mirror(lambda k: p.pane((k*.52-.13, 1.56, .52), (k*.52+.13, 1.56, .52), (k*.52+.13, 1.22, .637), (k*.52-.13, 1.22, .637), "Lamp", (0, 1), (0, 1), .02))
+    for x in (.1, -.26): stripe(p, [(1.74, .44), (1.5, .56), (.95, .7), (.5, .785)], x, x+.16, "Trim"); stripe(p, [(-.6, .862), (-1.15, .9), (-1.6, .82)], x, x+.16, "Trim")
+    p.cyl((0, -.05, .85), .5, .47, .06, "Dark", 8); p.box((0, -.5, 1.02), (.62, .14, .42), "Dark", top=(.8, .8), cut=.05).box((0, .46, .92), (1.02, .06, .24), "Glass", top=(.84, 1), cut=.02, rot=(("X", 28),))
+    p.mirror(lambda k: p.box((k*.955, -.3, .5), (.06, .34, .2), "Dark", top=(1, .7), cut=0).box((k*.5, -1.7, .62), (.3, .06, .11), "TailLamp", cut=.015).box((k*.8, .5, .9), (.24, .1, .13), "Paint", cut=.025))
+    p.box((0, -1.72, .34), (1.1, .1, .16), "Dark", cut=.02); wing(p, -1.52, 1.22, 1.8, .4, "Paint", "Paint", .8); p.mirror(lambda k: p.box((k*.18, -1.52, 1.225), (.16, .42, .09), "Trim", cut=.01, rot=(("X", 6),)))
+    arches(p, .87, (1.05, .37), (-1.0, .41))
+    return [p] + wheels(.88, 1.05, .37, .36, .88, -1.0, .41, .38) + [("Seat", (0, -.1, .84))]
 
 
 def car_monster():
     """Tiny truck, huge wheels."""
-    b = Part("Body")
-    b.box((0, 0, .66), (.5, 2.3, .16), "Dark", .02)
-    b.box((0, .82, 1.0), (1.16, 1.1, .46), "Paint", .1, (.94, .92)).box((0, -.1, .94), (1.2, .9, .4), "Paint", .06)
-    b.box((0, -.98, .98), (1.2, .9, .46), "Paint", .08).box((0, -1.0, 1.2), (.96, .66, .04), "Dark", 0)
-    for s in (-1, 1):
-        for y in (.95, -.9):
-            b.cyl((s * .42, y, .6), .06, .06, .56, "Yellow", 7, (("Y", s * 38),))
-        b.cyl((s * .38, 1.38, 1.02), .13, .13, .1, "Lamp", 10, X90).box((s * .44, -1.44, 1.0), (.2, .05, .14), "TailLamp", 0)
-        b.box((s * .46, -.62, 1.5), (.08, .08, .8), "Metal", .02).box((s * .24, -.6, 2.0), (.2, .12, .16), "Lamp", .03)
-        b.box((s * .59, .82, 1.02), (.03, .7, .14), "Trim", 0)
-    b.box((0, -.62, 1.9), (1.0, .08, .08), "Metal", .02).box((0, 1.4, .78), (1.16, .14, .16), "Rim", .04)
-    b.box((0, .4, 1.3), (.94, .05, .26), "Glass", 0, (.9, 1), rot=(("X", 14),))
-    return [cockpit(b, 1.15)] + wheels(.86, .95, .56, .5, .86, -.9, .56, .5) + [seat((0, -.14, 1.13))]
+    p = Part("Body")
+    p.box((0, 0, .72), (.6, 2.7, .16), "Dark"); p.mirror(lambda k: [p.box((k*.5, y, .62), (.5, .12, .12), "Metal", cut=0) for y in (1.0, -1.0)])
+    p.hull([(1.5, .6, .72, .58, .86, 1.0, 1.16), (1.3, .62, .78, .66, .8, 1.04, 1.24), (.45, .62, .8, .7, .78, 1.06, 1.34), (-1.3, .62, .8, .72, .78, 1.06, 1.34), (-1.5, .58, .72, .64, .88, 1.04, 1.26)], "Paint")
+    p.box((0, 1.52, 1.0), (.8, .06, .16), "Dark", cut=.01); p.mirror(lambda k: p.cyl((k*.5, 1.5, 1.04), .11, .11, .1, "Lamp", 8, X90).box((k*.56, -1.49, 1.1), (.2, .06, .14), "TailLamp", cut=.015))
+    p.box((0, 1.58, .86), (1.5, .14, .16), "Dark", cut=.03).box((0, -1.56, .88), (1.5, .14, .16), "Dark", cut=.03)
+    stripe(p, [(1.3, 1.24), (.5, 1.335)], -.2, .2, "Trim"); p.box((0, .95, 1.36), (.34, .42, .14), "Dark", top=(.8, .7), cut=.03)
+    p.cyl((0, -.05, 1.34), .48, .46, .06, "Dark", 8); p.box((0, .42, 1.44), (1.1, .06, .28), "Glass", top=(.86, 1), cut=.02, rot=(("X", 24),)); p.box((0, -1.0, 1.35), (1.05, .7, .05), "Dark", cut=0)
+    p.mirror(lambda k: p.box((k*.6, -.58, 1.72), (.09, .09, .8), "Metal", cut=.02).box((k*.6, -.98, 1.62), (.08, .08, 1.0), "Metal", cut=.02, rot=(("X", -52),))); p.box((0, -.58, 2.12), (1.29, .1, .1), "Metal", cut=.02); p.mirror(lambda k: p.box((k*.32, -.5, 2.24), (.26, .14, .17), "Lamp", cut=.03))
+    return [p] + wheels(.88, 1.0, .58, .5, .88, -1.0, .58, .5) + [("Seat", (0, -.1, 1.32))]
+
+
+def car_hotrod():
+    """Big open engine, tiny front, fat back."""
+    p = Part("Body")
+    p.hull([(1.5, .3, .36, .28, .28, .5, .76), (.5, .36, .44, .34, .24, .5, .82), (.25, .5, .62, .5, .22, .52, .88), (-1.15, .56, .7, .54, .24, .54, .9), (-1.45, .44, .56, .42, .34, .54, .76)], "Paint")
+    p.box((0, 1.52, .54), (.62, .1, .5), "Rim", .03).box((0, 1.56, .54), (.44, .08, .36), "Dark", .01).box((0, 1.6, .54), (.07, .06, .4), "Rim", 0)
+    p.box((0, .92, .92), (.46, .62, .24), "Metal").box((0, .92, 1.12), (.32, .46, .18), "Dark", top=(1.3, 1.15))
+    p.mirror(lambda k: [p.box((k * .36, .72 + i * .2, .82), (.28, .1, .1), "Rim", .02) for i in range(3)])
+    p.mirror(lambda k: p.box((k * .58, .0, .3), (.13, 1.5, .13), "Rim", .03).box((k * .68, -.95, .84), (.5, 1.0, .14), "Paint", top=(.8, .7)))
+    lamps(p, .5, 1.4, .68, .13)
+    p.box((0, 1.6, .24), (1.4, .12, .14), "Rim", .03).box((0, -1.5, .4), (1.2, .12, .14), "Rim", .03)
+    stripe(p, [(-.62, .895), (-1.15, .9), (-1.45, .76)], -.13, .13, "Trim")
+    tails(p, .36, -1.47, .62, .18)
+    cockpit(p, .88, -.12, .46, (.34, .98, .9))
+    return [p] + wheels(.78, 1.05, .35, .34, .88, -.95, .48, .46) + [("Seat", (0, -.14, .86))]
+
+
+def car_muscle():
+    """Long hood, fat hips, big scoop."""
+    p = Part("Body")
+    p.hull([(1.68, .62, .78, .66, .28, .52, .74), (1.5, .72, .9, .74, .22, .54, .82), (.5, .74, .92, .76, .2, .56, .9), (-.5, .76, .96, .78, .2, .58, .92), (-1.1, .76, 1.0, .8, .22, .6, .98), (-1.6, .7, .9, .72, .3, .62, .94)], "Paint")
+    p.box((0, 1.69, .58), (1.24, .08, .2), "Dark", .02).box((0, 1.74, .34), (1.64, .14, .16), "Rim", .03).box((0, -1.64, .4), (1.64, .14, .16), "Rim", .03)
+    lamps(p, .52, 1.71, .58, .1); tails(p, .5, -1.6, .74, .4)
+    for x in (.09, -.27):
+        stripe(p, [(1.66, .75), (1.5, .82), (.62, .89)], x, x + .18, "Trim"); stripe(p, [(-.62, .927), (-1.1, .98), (-1.6, .94)], x, x + .18, "Trim")
+    p.box((0, 1.05, .93), (.42, .62, .2), "Dark", top=(.8, .7))
+    p.box((0, -1.56, 1.14), (1.6, .3, .07), "Paint", .02, rot=(("X", -8),)).mirror(lambda k: p.box((k * .6, -1.52, 1.03), (.07, .2, .2), "Dark", 0).box((k * .82, .5, 1.0), (.24, .1, .13), "Paint", .025))
+    p.box((0, -.56, 1.08), (.66, .15, .42), "Dark", top=(.8, .8))
+    cockpit(p, .92, -.1, .5, (.46, 1.03, 1.1)); arches(p, .85, (1.05, .37), (-1.0, .42))
+    return [p] + wheels(.86, 1.05, .37, .34, .88, -1.0, .42, .42) + [("Seat", (0, -.14, .9))]
+
+
+def car_icecream():
+    """An ice cream truck without a roof. The cones sit at the back corners."""
+    p = Part("Body")
+    p.hull([(1.55, .62, .74, .64, .28, .5, .8), (1.35, .68, .84, .72, .22, .52, .9), (.4, .7, .86, .76, .2, .54, .98), (-1.45, .7, .86, .78, .22, .54, 1.0), (-1.58, .64, .78, .7, .3, .54, .92)], "Paint")
+    p.box((0, -1.02, 1.06), (1.6, .98, .22), "White", .05).box((0, 1.0, .95), (1.1, .6, .06), "Trim", .02, rot=(("X", -5),))
+    for i in range(6):
+        p.box((-.67 + i * .268, -1.54, .93), (.268, .1, .22 if i % 2 else .3), "Pink" if i % 2 else "White", 0)
+    p.box((0, 1.58, .34), (1.5, .14, .16), "Rim", .03).box((0, 1.56, .6), (.6, .08, .14), "Dark", .015)
+    lamps(p, .52, 1.55, .62, .12); tails(p, .56, -1.59, .56)
+    for x, c in ((-.52, "Pink"), (.52, "Mint")):
+        p.cyl((x, -1.08, 1.4), .1, .25, .5, "Dough", 8).box((x, -1.08, 1.8), (.52, .52, .4), c, .12, (.8, .8)).box((x, -1.08, 2.07), (.3, .3, .24), "White", .07, (.7, .7)).box((x, -1.08, 2.23), (.12, .12, .12), "Red", .03)
+    cockpit(p, .98, -.08, .46, (.44, 1.08, 1.12)); arches(p, .8, (.95, .36), (-.95, .36))
+    return [p] + wheels(.82, .95, .36, .32, .82, -.95, .36, .34) + [("Seat", (0, -.12, .96))]
 
 
 def car_stealth():
-    """All flat angles. Drones can't see it."""
-    b = Part("Body")
-    b.soft = 8
-    b.loft([(1.75, .06, .26, .32), (.9, .5, .2, .54), (.1, .74, .18, .7), (-.9, .9, .2, .72), (-1.3, .7, .3, .5)], "Night", .48)
-    for s in (-1, 1):
-        b.box((s * .3, .95, .52), (.06, 1.1, .03), "Paint", 0, rot=(("Z", s * 20), ("X", -12)))
-        b.box((s * .6, -1.0, 1.0), (.06, .5, .62), "Night", 0, (1, .5), rot=(("Y", s * 22),))
-        b.box((s * .72, -1.0, 1.3), (.07, .26, .06), "Paint", 0, rot=(("Y", s * 22),))
-        b.box((s * .4, -1.31, .42), (.4, .06, .1), "Glow", 0)
-        b.box((s * .74, -.1, .5), (.03, .9, .05), "Glow", 0, rot=(("Z", s * 8),))
-    b.loft([(.52, .1, .6, .64), (.3, .32, .66, .9), (.22, .32, .68, .9)], "Glass", .4)
-    b.loft([(-.5, .3, .68, .98), (-1.1, .1, .68, .74)], "Night", .45)
-    return [cockpit(b, .72, -.12, .35)] + wheels(.76, .92, .35, .36, .84, -.86, .4, .46) + [seat((0, -.14, .7))]
+    """All sharp angles. Drones can't see it."""
+    p = Part("Body")
+    p.hull([(1.85, .05, .1, .05, .26, .3, .34), (1.0, .5, .66, .3, .18, .36, .58), (.3, .74, .92, .5, .16, .42, .78), (-.8, .8, 1.02, .56, .18, .46, .88), (-1.45, .6, .8, .44, .34, .5, .72)], "Night")
+    p.mirror(lambda k: p.pane((k * .34 - .06, 1.25, .5), (k * .34 + .06, 1.25, .5), (k * .4 + .05, .7, .67), (k * .4 - .05, .7, .67), "Glow", (0, 1), (0, 1), .02))
+    stripe(p, [(1.8, .345), (1.0, .58), (.55, .71)], -.07, .07, "Paint")
+    p.mirror(lambda k: p.box((k * .66, -1.05, 1.08), (.08, .62, .66), "Night", .02, (1, .5), (("Y", k * 24),), (0, -.12)).box((k * .8, -1.17, 1.38), (.09, .3, .09), "Paint", .02, rot=(("Y", k * 24),)))
+    p.hull([(-.5, .3, .34, .2, .7, .9, 1.06), (-1.35, .16, .2, .1, .68, .74, .8)], "Night").box((0, -1.47, .56), (.8, .08, .12), "Glow", .015).box((0, -1.42, .38), (1.0, .12, .12), "Dark", .02)
+    cockpit(p, .82, -.05, .44, (.44, .88, .84)); arches(p, .84, (.95, .37), (-.95, .41))
+    return [p] + wheels(.86, .95, .37, .34, .88, -.95, .41, .4) + [("Seat", (0, -.1, .8))]
 
 
 def car_ducky():
     """A giant rubber duck. Obviously the best one."""
-    b = Part("Body")
-    b.ball((0, -.1, .56), (.82, 1.36, .42), "Paint", 14, 9).box((0, 0, .3), (1.0, 2.0, .2), "Trim", .08)
-    b.ball((0, 1.12, 1.06), (.46, .44, .42), "Paint", 12, 8).box((0, 1.6, .98), (.4, .34, .1), "Orange", .05, (.9, .8)).box((0, 1.57, .9), (.32, .26, .06), "Red", .02)
-    for s in (-1, 1):
-        b.ball((s * .24, 1.44, 1.2), (.1, .07, .12), "White", 8, 5).box((s * .25, 1.5, 1.2), (.07, .05, .1), "Eye", 0)
-        b.ball((s * .74, -.25, .7), (.16, .56, .26), "Paint", 9, 6, (("X", 12),))
-    b.box((0, -1.42, .86), (.44, .5, .16), "Paint", .06, (.6, .6), rot=(("X", -38),))
-    b.box((0, 1.08, 1.5), (.08, .2, .16), "Paint", .03, rot=(("X", 20),))
-    return [cockpit(b, .92, -.12, .4)] + wheels(.78, .86, .35, .34, .8, -.84, .38, .4) + [seat((0, -.14, .9))]
+    p = Part("Body")
+    p.box((0, 0, .32), (1.2, 2.5, .26), "Trim")
+    p.hull([(1.4, .4, .52, .4, .42, .62, .84), (.95, .66, .84, .66, .34, .62, .94), (-.7, .7, .9, .7, .34, .64, .96), (-1.3, .5, .66, .5, .46, .74, 1.02)], "Paint")
+    p.box((0, -1.42, 1.06), (.5, .56, .24), "Paint", .06, (.7, .5), (("X", -34),))
+    p.box((0, 1.2, 1.2), (.86, .8, .72), "Paint", .16, (.86, .86)).box((0, 1.12, 1.62), (.16, .3, .18), "Paint", .04, (.6, .5), shift=(0, -.08))
+    p.box((0, 1.72, 1.12), (.5, .4, .12), "Orange", .035, (.86, .9)).box((0, 1.68, 1.02), (.4, .3, .08), "Red", .02)
+    p.mirror(lambda k: p.box((k * .26, 1.6, 1.32), (.18, .05, .22), "White", .03).box((k * .25, 1.63, 1.31), (.09, .04, .14), "Eye", .015))
+    p.mirror(lambda k: p.box((k * .88, -.2, .8), (.16, .9, .34), "Paint", .05, (.8, .8), (("X", 10),))); tails(p, .3, -1.3, .66, .2)
+    cockpit(p, .95, -.2, .46); arches(p, .78, (.86, .36), (-.86, .38))
+    return [p] + wheels(.82, .86, .36, .34, .84, -.86, .38, .38) + [("Seat", (0, -.24, .94))]
 
 
 # --- Wheels -------------------------------------------------------------------
@@ -419,9 +438,9 @@ def extra_headphones():
     p = Part("Extra")
     for i in range(7):
         a = math.radians(i * 30)
-        p.box((math.cos(a) * .52, -.02, .38 + math.sin(a) * .56), (.07, .14, .3), "Dark", .02, rot=(("Y", -i * 30),))
+        p.box((math.cos(a) * .56, -.02, .36 + math.sin(a) * .54), (.07, .14, .3), "Dark", .02, rot=(("Y", -i * 30),))
     for s in (-1, 1):
-        p.cyl((s * .53, -.02, .36), .19, .17, .14, "Pink", 10, Y90).cyl((s * .61, -.02, .36), .1, .1, .05, "Glow", 8, Y90)
+        p.cyl((s * .57, -.02, .32), .19, .17, .14, "Pink", 10, Y90).cyl((s * .65, -.02, .32), .1, .1, .05, "Glow", 8, Y90)
     return [p]
 
 
@@ -447,97 +466,114 @@ def toolbox():
 
 
 # --------------------------------------------------------------- Drivers ---
-# A driver has: Torso and Head. The origin is the seat, so any driver fits any car.
+# Everybody is the SAME person: one head, one body, two simple eyes, no mouth.
+# A driver is only an outfit (colours) plus headgear. Chin at 0, head .66 tall.
+#   driver_x = sitting (Torso, Head). The origin is the seat, so any driver fits any car.
+#   stand_x  = standing, with separate arms and legs so the game can pose them.
 
-def driver_body(suit="Suit", trim="SuitTrim", hands="Skin"):
-    t = Part("Torso")
-    t.box((0, 0, .16), (.52, .4, .5), suit, .08, (.78, .8))
-    t.box((0, .17, .2), (.12, .06, .34), trim, 0)
-    for s in (-1, 1):
-        t.box((s * .3, .16, .16), (.17, .5, .17), suit, .05, rot=(("Z", s * 20), ("X", -4)))
-        t.box((s * .2, .41, .15), (.15, .14, .16), hands, .04)
-    return t
-
-
-def head(skin="Skin", ears=True, nose=True, eyes=True):
-    """Big blocky head: wide jaw, tiny eyes. Height .72, chin at 0."""
-    h = Part("Head", (0, 0, .42))
-    h.box((0, 0, .36), (.78, .64, .72), skin, .13, (.86, .88))
+def new_head(skin="Skin", ears=True, z=0.0):
+    h = Part("Head", (0, 0, z)).box((0, 0, .33), (.84, .72, .66), skin, .1, (.94, .94))
     if ears:
-        for s in (-1, 1):
-            h.box((s * .4, -.02, .33), (.12, .16, .2), skin, .04)
-    if nose:
-        h.box((0, .345, .27), (.13, .1, .16), "Nose", 0, (.25, .5))
-    if eyes:
-        for s in (-1, 1):
-            h.box((s * .15, .305, .42), (.07, .05, .14), "Eye", 0)
+        h.mirror(lambda k: h.box((k * .43, 0, .27), (.09, .16, .18), skin))
     return h
 
 
-def driver_rookie():
-    h = head("Skin", ears=False)
-    h.box((0, -.06, .5), (.92, .74, .66), "Suit", .16, (.8, .8))                  # Open helmet.
-    for s in (-1, 1):
-        h.box((s * .42, .04, .3), (.12, .5, .5), "Suit", .05)
-    h.box((0, -.06, .835), (.16, .26, .04), "SuitTrim", 0)
-    h.box((0, .3, .66), (.72, .1, .17), "Dark", .04).box((0, .345, .66), (.6, .05, .1), "Mint", 0)
-    return [driver_body(), h]
+def head_rookie(z):
+    h = new_head("Skin", z=z)
+    h.box((0, -.05, .52), (.94, .8, .38), "Suit", .11, (.8, .78)).box((0, -.27, .27), (.94, .36, .42), "Suit", .07)             # Open helmet.
+    h.mirror(lambda k: h.box((k * .43, -.02, .25), (.12, .34, .3), "Suit"))
+    return h.box((0, .34, .52), (.8, .12, .13), "Band", .03).box((0, -.06, .705), (.2, .66, .06), "SuitTrim", .02).box((0, -.455, .4), (.2, .05, .44), "SuitTrim", .015)
 
 
-def driver_chef():
-    h = head("SkinTan")
-    h.cyl((0, -.02, .78), .37, .37, .2, "White", 10).cyl((0, -.02, 1.0), .38, .5, .26, "White", 10).cyl((0, -.02, 1.2), .5, .34, .16, "White", 10)
-    for s in (-1, 1):
-        h.box((s * .11, .35, .16), (.22, .08, .09), "Hair", .02, rot=(("Y", s * 16),))
-        h.box((s * .15, .315, .53), (.13, .05, .035), "Hair", 0)
-    t = driver_body("White", "White", "SkinTan")
-    t.box((0, .1, .4), (.4, .22, .12), "Red", .04)
-    return [t, h]
+def head_chef(z):
+    h = new_head("SkinTan", z=z).box((0, -.2, .3), (.88, .4, .36), "Hair", .07)
+    h.box((0, 0, .65), (.8, .7, .16), "White", .04).box((0, 0, .88), (.78, .7, .36), "White", .12, (1.2, 1.2))
+    return h.mirror(lambda k: h.box((k * .12, .39, .13), (.22, .08, .1), "Hair", .03, rot=(("Y", k * 16),)))
 
 
-def driver_viking():
-    h = head("Skin")
-    h.cyl((0, -.02, .72), .45, .36, .24, "Metal", 10).cyl((0, -.02, .9), .36, .1, .16, "Metal", 10)
-    h.cyl((0, -.02, .62), .47, .47, .1, "Gold", 10)
-    h.box((0, .16, .06), (.74, .5, .34), "Beard", .1, (1, .8)).box((0, .34, .2), (.44, .1, .1), "Beard", .03)
-    for s in (-1, 1):
-        h.cyl((s * .5, -.02, .76), .12, .09, .22, "White", 7, (("Y", s * 70),)).cyl((s * .64, -.02, .93), .09, .0, .32, "White", 7, (("Y", s * 14),))
-    return [driver_body("WoodDark", "Gold"), h]
+def head_viking(z):
+    h = new_head("Skin", False, z).box((0, -.22, .3), (.88, .36, .4), "Beard", .07)
+    h.box((0, .08, .1), (.9, .72, .3), "Beard", .08).box((0, .3, -.06), (.5, .3, .22), "Beard", .06, (1.3, 1))
+    h.box((0, -.02, .56), (.92, .8, .32), "Metal", .08, (.72, .7)).box((0, -.02, .44), (.96, .84, .11), "Gold", .03).box((0, -.02, .6), (.12, .82, .32), "Gold", .03, (1, .74))
+    return h.mirror(lambda k: h.box((k * .54, 0, .52), (.24, .19, .19), "Trim", .04).box((k * .66, 0, .72), (.15, .15, .34), "Trim", .03, (.35, .35), shift=(k * .03, 0)))
 
 
-def driver_froggy():
-    h = head("SkinDeep", ears=False)
-    h.box((0, -.08, .42), (.96, .74, .9), "Frog", .2, (.84, .84))
-    h.box((0, .24, .36), (.68, .16, .6), "FrogLight", .06, (.9, 1)).box((0, .29, .36), (.58, .1, .5), "SkinDeep", .04, (.9, 1))
-    h.box((0, .36, .27), (.12, .1, .14), "SkinTan", 0, (.25, .5))
-    for s in (-1, 1):
-        h.box((s * .14, .33, .43), (.07, .05, .13), "Eye", 0)
-        h.ball((s * .26, .02, .92), .17, "Frog", 9, 6).ball((s * .26, .11, .94), .12, "White", 8, 5).box((s * .26, .21, .94), (.07, .05, .11), "Eye", 0)
-    return [driver_body("Frog", "FrogLight", "SkinDeep"), h]
+def head_froggy(z):
+    h = new_head("SkinDeep", False, z)
+    h.box((0, -.05, .54), (.96, .82, .32), "Frog", .1, (.84, .84)).box((0, -.24, .27), (.96, .44, .5), "Frog", .09)
+    h.mirror(lambda k: h.box((k * .42, 0, .25), (.13, .5, .5), "Frog")).box((0, -.46, .5), (.26, .06, .2), "FrogLight", .02).box((-.2, -.46, .24), (.16, .06, .14), "FrogLight", .02).box((.22, -.46, .2), (.2, .06, .18), "FrogLight", .02)
+    return h.mirror(lambda k: h.box((k * .27, .12, .77), (.28, .28, .26), "Frog", .07, (.8, .8)).box((k * .27, .255, .78), (.17, .05, .15), "White", .03).box((k * .27, .285, .78), (.07, .03, .1), "Eye", .01))
 
 
-def driver_robo():
-    h = head("Mint", ears=False, nose=False, eyes=False)
-    h.box((0, .3, .4), (.62, .08, .38), "Dark", .04)
-    for s in (-1, 1):
-        h.box((s * .14, .35, .43), (.1, .03, .16), "Glow", 0)
-        h.cyl((s * .43, 0, .4), .13, .13, .12, "Metal", 8, Y90)
-    h.box((0, .35, .28), (.2, .03, .04), "Glow", 0)
-    h.cyl((0, 0, .84), .03, .03, .3, "Metal", 6).ball((0, 0, 1.03), .09, "Red", 8, 5)
-    return [driver_body("Metal", "Glow", "Mint"), h]
+def head_robo(z):
+    h = new_head("Mint", False, z).box((0, .355, .32), (.66, .06, .4), "Dark", .03).box((0, -.375, .33), (.44, .05, .3), "Metal", .02).box((0, -.4, .36), (.24, .04, .08), "Glow", 0)
+    h.mirror(lambda k: h.cyl((k * .45, 0, .33), .15, .13, .1, "Metal", 8, (("Y", 90 * k),)))
+    return h.cyl((0, 0, .76), .035, .035, .2, "Metal", 6).box((0, 0, .9), (.15, .15, .15), "Red", .04)
 
 
-def driver_astro():
-    h = head("SkinTan", ears=False)
-    h.box((0, -.09, .42), (1.0, .74, .92), "White", .22, (.86, .86))
-    h.box((0, .23, .4), (.74, .14, .56), "Orange", .07, (.92, 1)).box((0, .28, .4), (.62, .08, .46), "SkinTan", .04, (.92, 1))
-    h.box((0, .345, .31), (.12, .1, .14), "Nose", 0, (.25, .5))
-    for s in (-1, 1):
-        h.box((s * .14, .315, .45), (.07, .05, .13), "Eye", 0)
-        h.cyl((s * .49, -.08, .42), .16, .14, .1, "Orange", 8, Y90)
-    t = driver_body("White", "Orange", "White")
-    t.box((0, -.24, .2), (.44, .2, .5), "Metal", .06)
-    return [t, h]
+def head_astro(z):
+    h = new_head("SkinTan", False, z)
+    h.box((0, -.06, .57), (.98, .84, .3), "White", .1, (.8, .8)).box((0, -.23, .28), (.98, .5, .56), "White", .1)
+    h.mirror(lambda k: h.box((k * .435, .1, .29), (.13, .54, .56), "White")).box((0, -.48, .34), (.3, .06, .3), "Metal", .02)
+    h.box((0, .33, .65), (.9, .14, .1), "Orange", .03).box((0, .33, 0), (.9, .14, .1), "Orange", .03)
+    return h.mirror(lambda k: h.box((k * .43, .33, .32), (.1, .14, .6), "Orange", .03).cyl((k * .52, -.06, .32), .15, .12, .09, "Orange", 8, (("Y", 90 * k),)))
+
+
+# who: [head, top, trousers, hands, shoes, belt, eye colour, eye depth]
+PEOPLE = {
+    "rookie": (head_rookie, "Suit", "Suit", "Skin", "Dark", "Dark", "Eye", .365),
+    "chef": (head_chef, "White", "Navy", "SkinTan", "Dark", "Dark", "Eye", .365),
+    "viking": (head_viking, "WoodDark", "Dark", "Skin", "Dark", "Gold", "Eye", .365),
+    "froggy": (head_froggy, "Frog", "Frog", "SkinDeep", "Green", "Green", "Eye", .365),
+    "robo": (head_robo, "Metal", "Dark", "Mint", "Dark", "Teal", "Glow", .39),
+    "astro": (head_astro, "White", "White", "SkinTan", "Metal", "Orange", "Eye", .365),
+}
+
+
+def torso(who, z):
+    _, top, _, _, _, belt, _, _ = PEOPLE[who]
+    t = Part("Torso", (0, 0, z)).box((0, 0, .2), (.54, .36, .46), top, .06, (.68, .8)).box((0, 0, .01), (.55, .37, .09), belt, .02)
+    if who == "rookie":
+        t.box((0, .16, .22), (.13, .06, .3), "SuitTrim", .01)
+    elif who == "chef":
+        t.box((0, .04, .39), (.44, .36, .1), "Red", .03).box((.02, .19, .3), (.12, .06, .14), "Red", .02)
+    elif who == "viking":
+        t.box((0, 0, .36), (.6, .44, .14), "Wood", .05)
+    elif who == "froggy":
+        t.box((0, .15, .2), (.3, .06, .3), "FrogLight", .03, (.8, 1))
+    elif who == "robo":
+        t.box((0, .16, .24), (.22, .06, .16), "Glow", .02)
+    elif who == "astro":
+        t.box((0, -.28, .22), (.42, .22, .44), "Metal", .05).box((0, .155, .24), (.24, .06, .15), "Orange", .02)
+    return t
+
+
+def add_eyes(p, who, sad=False):
+    _, _, _, _, _, _, ink, y = PEOPLE[who]
+    if who == "froggy":
+        p.mirror(lambda k: p.box((k * .18, y, .27 if sad else .29), (.13, .04, .16 if sad else .2), "White", .018).box((k * .17, y + .02, .24 if sad else .27), (.07, .04, .1), "Eye", .01))
+    else:
+        p.mirror(lambda k: p.box((k * .18, y, .26 if sad else .29), (.115, .04, .14 if sad else .2), ink, .018))
+    if sad:              # Worried eyebrows, so a sad face still reads without a mouth.
+        p.mirror(lambda k: p.box((k * .2, y + .02, .41), (.22, .05, .055), ink, .012, rot=(("Y", k * 24),)))
+    return p
+
+
+def seated(who):
+    make, top, _, hands, _, _, _, _ = PEOPLE[who]
+    t = torso(who, .04)
+    t.mirror(lambda k: t.box((k * .29, .13, .24), (.15, .42, .16), top, rot=(("Z", k * 14), ("X", -16))).box((k * .22, .36, .19), (.13, .13, .13), hands))
+    return [t, add_eyes(make(.46), who)]
+
+
+def standing(who):
+    make, top, trousers, hands, shoes, _, _, _ = PEOPLE[who]
+    parts = [torso(who, .4), make(.82)]
+    for k, side in ((-1, "L"), (1, "R")):
+        parts.append(Part("Leg" + side, (k * .13, 0, .4)).box((0, 0, -.16), (.18, .2, .32), trousers).box((0, .02, -.335), (.2, .3, .13), shoes))
+        parts.append(Part("Arm" + side, (k * .24, 0, .76)).box((0, 0, -.15), (.16, .2, .36), top, None, (.8, .85)).box((0, 0, -.36), (.13, .15, .13), hands))
+    return parts + [add_eyes(Part("Happy", (0, 0, .82)), who), add_eyes(Part("Sad", (0, 0, .82)), who, True)]
+
 
 # --------------------------------------------------------------- Goodies ---
 
@@ -556,7 +592,7 @@ def item_box():
 
 
 def turbo():
-    return [Part("Turbo").cyl((0, 0, 0), .34, .34, .8, "Red", 12, bevel=.05).cyl((0, 0, .05), .355, .355, .22, "White", 12)
+    return [Part("Turbo").cyl((0, 0, 0), .34, .34, .8, "Red", 12, cut=.05).cyl((0, 0, .05), .355, .355, .22, "White", 12)
             .cyl((0, 0, .5), .28, .12, .22, "Metal", 12).cyl((0, 0, .66), .07, .07, .14, "Dark", 8).box((.1, 0, .76), (.34, .1, .08), "Dark", .02)
             .star((0, -.36, .05), .15, .05, "Yellow")]
 
@@ -689,9 +725,9 @@ def lamp(p, at, color="Yellow"):
 
 # --- ORANGE: jump ---
 
-def cone_shape(p, x, y, k=1.0):
-    p.box((x, y, .05 * k), (.72 * k, .72 * k, .1 * k), "Dark", .03)
-    p.lathe((x, y, .1 * k), [(0, 0, "Orange"), (.27 * k, 0, "Orange"), (.215 * k, .24 * k, "White"), (.165 * k, .44 * k, "Orange"), (.12 * k, .62 * k, "White"), (.08 * k, .78 * k, "Orange"), (.045 * k, .9 * k, "Orange"), (0, .9 * k, "Orange")], 10)
+def cone_shape(p, x, y, k=1.15):
+    p.box((x, y, .05 * k), (.6 * k, .6 * k, .1 * k), "Orange", .03).cyl((x, y, .25 * k), .22 * k, .165 * k, .3 * k, "Orange", 8)
+    p.cyl((x, y, .5 * k), .165 * k, .115 * k, .2 * k, "White", 8).cyl((x, y, .73 * k), .115 * k, .06 * k, .26 * k, "Orange", 8)
 
 
 def cones():
@@ -786,13 +822,13 @@ def closed():
 
 
 def dumpster():
-    p = Part("Dumpster").box((0, 0, .85), (2.3, 1.3, 1.3), "Red", .06, (1.04, 1.1))
-    p.box((0, .06, 1.62), (2.42, 1.4, .16), "Dark", .05, rot=(("X", 6),)).box((0, 0, 1.38), (2.42, 1.48, .12), "White", .03)
-    for s in (-1, 1):
-        p.box((s * .6, -.68, .82), (.12, .1, .9), "Red", .02).box((s * 1.24, 0, .95), (.16, .6, .2), "Dark", .03)
-        for y in (-.45, .45):
-            p.cyl((s * .85, y, .13), .13, .13, .14, "Tyre", 8, Y90)
-    return [p.cyl((0, -.7, .85), .3, .3, .06, "White", 8, X90).box((0, -.74, .85), (.34, .04, .1), "Red", 0, rot=(("Y", 45),)).box((0, -.745, .85), (.33, .05, .1), "Red", 0, rot=(("Y", -45),))]
+    p = Part("Dumpster").box((0, 0, .82), (2.3, 1.2, 1.2), "Red", .08, (1.04, 1.12))
+    p.box((0, .02, 1.5), (2.54, 1.46, .2), "Dark", .05, rot=(("X", -3),))
+    for x in (-.95, .95):
+        p.box((x, -.66, .8), (.14, .1, 1.0), "White", .02, rot=(("X", 3.5),))
+    p.mirror(lambda k: p.box((k * 1.22, 0, 1.05), (.14, .6, .18), "Dark", .03))
+    p.mirror(lambda k: [p.cyl((k * .85, y, .13), .13, .13, .12, "Tyre", 8, Y90) for y in (-.4, .4)])
+    return [p.cyl((0, -.68, .84), .42, .42, .07, "White", 8, X90).box((0, -.72, .84), (.52, .05, .15), "Red", 0)]
 
 
 def bollards():
@@ -807,152 +843,83 @@ def bollards():
 # --------------------------------------------------------------- Traffic ---
 # You can drive on every roof. Roof heights are in track_feature.gd.
 
-def road_wheels(p, w, ys, r=.34):
+def road_wheels(p, x, ys, r=.36, w=.3):
     for y in ys:
-        for s in (-1, 1):
-            half = [(0, .13, "Rim"), (r * .55, .13, "Rim"), (r * .62, .15, "Tyre"), (r, .13, "Tyre"), (r, -.13, "Tyre"), (0, -.13, "Tyre")]
-            p.lathe((s * w, y, r), half, 12, (("Y", 90 * s),))
+        p.mirror(lambda k: p.cyl((k * x, y, r), r + .07, r + .07, w * .8, "Dark", 12, Y90))
+        p.mirror(lambda k: p.cyl((k * (x + .02), y, r), r, r, w, "Tyre", 12, Y90, r * .16).cyl((k * (x + .02 + w / 2), y, r), r * .54, r * .47, .05, "Rim", 8, (("Y", 90 * k),)))
 
 
-def town_car(name, kind):
+def cabin(p, base, roof, z0, z1, side):
+    """Leaning cabin with windows all around. base / roof: (half width, front, back)"""
+    b = [(-base[0], base[1], z0), (base[0], base[1], z0), (base[0], base[2], z0), (-base[0], base[2], z0)]
+    t = [(-roof[0], roof[1], z1), (roof[0], roof[1], z1), (roof[0], roof[2], z1), (-roof[0], roof[2], z1)]
+    p.skin([b, t], "Paint").pane(b[1], b[0], t[0], t[1], "Glass").pane(b[3], b[2], t[2], t[3], "Glass")
+    for u in side:
+        p.pane(b[2], b[1], t[1], t[2], "Glass", u).pane(b[0], b[3], t[3], t[0], "Glass", (1 - u[1], 1 - u[0]))
+
+
+def town_car(kind):
     p = Part("Car")
-    p.box((0, 0, .56), (1.92, 4.3, .5), "Paint", .09, (.96, .98))
-    p.box((0, 0, .34), (1.98, 4.4, .16), "Dark", .03)
-    if kind == "pickup":
-        p.box((0, .45, 1.1), (1.7, 1.5, .7), "Paint", .09, (.84, .74))
-        cy, cl, ct = .45, 1.5, .74
-        for s in (-1, 1):
-            p.box((s * .86, -1.22, .94), (.14, 1.8, .3), "Paint", .03)
-        p.box((0, -2.08, .94), (1.8, .12, .3), "Paint", .03).box((0, -1.22, .82), (1.6, 1.7, .04), "Dark", 0)
-        for i, (x, y) in enumerate(((-.35, -.8), (.35, -1.0), (0, -1.6))):   # Load, so the bed is a fair landing.
-            p.box((x, y, 1.12), (.66, .62, .6), "Wood", .02).box((x, y, 1.12), (.12, .64, .62), "WoodDark", 0)
-    else:
-        L = 3.0 if kind == "van" else 2.5
-        cy, cl, ct = (-.45 if kind == "van" else -.15), L, (.86 if kind == "van" else .8)
-        p.box((0, cy, 1.1), (1.76, cl, .7), "Paint", .09, (.84, ct))
-    # Windows: dark panels that hug the leaning cabin.
-    p.box((0, cy + cl * (.5 - (1 - ct) * .25) + .0, 1.1), (1.42, .1, .46), "Glass", 0, (.86, 1), rot=(("X", math.degrees(math.atan(cl * (1 - ct) / 2 / .7))),))
-    p.box((0, cy - cl * (.5 - (1 - ct) * .25) - .0, 1.1), (1.42, .1, .46), "Glass", 0, (.86, 1), rot=(("X", -math.degrees(math.atan(cl * (1 - ct) / 2 / .7))),))
-    for s in (-1, 1):
-        for k in ((-.24, .24) if kind != "pickup" else (0,)):
-            p.box((s * .815, cy + k * cl, 1.1), (.08, cl * (.34 if kind != "pickup" else .5), .42), "Glass", 0, (1, .86), rot=(("Y", -s * 11),))
-        p.box((s * .68, -2.13, .66), (.34, .08, .16), "TailLamp", .02).box((s * .68, 2.13, .64), (.34, .08, .18), "Lamp", .02)
-    p.box((0, -2.16, .5), (.5, .05, .16), "White", 0).box((0, 2.15, .6), (.8, .06, .14), "Dark", 0)
-    road_wheels(p, .86, (-1.3, 1.3))
-    if kind == "taxi":
-        p.box((0, cy, 1.52), (.6, .3, .18), "White", .03).box((0, cy, 1.52), (.4, .32, .08), "Dark", 0)
-        for s in (-1, 1):
-            for i in range(9):
-                p.box((s * .975, -1.7 + i * .42, .66), (.03, .2, .1), "Dark" if i % 2 == 0 else "White", 0)
+    p.hull([(2.14, .66, .78, .66, .32, .56, .74), (1.95, .76, .92, .8, .26, .58, .82), (.8, .78, .96, .86, .24, .6, .92), (-1.4, .78, .96, .86, .24, .6, .94), (-2.0, .76, .92, .82, .28, .6, .9), (-2.14, .66, .78, .7, .34, .58, .8)], "Paint")
+    two = ((.09, .5), (.56, .91))
     if kind == "van":
-        for s in (-1, 1):
-            p.box((s * .5, cy, 1.48), (.06, 2.2, .06), "Metal", 0)
+        cabin(p, (.82, 1.0, -2.0), (.7, .45, -1.8), .9, 1.45, ((.05, .33), (.37, .65), (.69, .93)))
+        p.mirror(lambda k: p.box((k * .5, -.7, 1.48), (.07, 2.0, .07), "Metal", 0))
+    elif kind == "pickup":
+        cabin(p, (.82, 1.0, -.55), (.68, .5, -.4), .9, 1.45, ((.1, .88),))
+        p.mirror(lambda k: p.box((k * .8, -1.3, 1.02), (.12, 1.5, .24), "Paint", .03)).box((0, -2.02, 1.02), (1.72, .12, .24), "Paint", .03).box((0, -1.3, .94), (1.5, 1.4, .05), "Dark", 0)
+        for x, y in ((-.36, -.95), (.36, -1.1), (-.05, -1.66)):      # Load, so the bed is a fair landing.
+            p.box((x, y, 1.18), (.62, .58, .52), "Wood").box((x, y, 1.18), (.14, .6, .54), "WoodDark", 0)
+    else:
+        cabin(p, (.8, .9, -1.4), (.64, .3, -.95), .9, 1.45, two)
+    p.box((0, 2.14, .42), (1.8, .16, .18), "Dark", .04).box((0, -2.14, .44), (1.8, .16, .18), "Dark", .04).box((0, 2.12, .64), (.86, .08, .14), "Dark", .015)
+    lamps(p, .58, 2.12, .65, .11); tails(p, .56, -2.12, .72, .32)
+    p.box((0, -2.13, .66), (.4, .06, .14), "White", 0).mirror(lambda k: p.box((k * .86, .72, 1.0), (.26, .1, .13), "Paint", .03))
+    road_wheels(p, .84, (-1.3, 1.3))
+    if kind == "taxi":
+        p.box((0, -.3, 1.53), (.6, .3, .18), "White", .03).box((0, -.3, 1.53), (.4, .32, .07), "Dark", 0)
+        p.mirror(lambda k: [p.box((k * .95, -.75 + i * .3, .62), (.05, .15, .12), "Dark", 0) for i in range(6)])
+    if kind == "sedan":
+        for x in (.12, -.3):
+            stripe(p, [(1.95, .82), (.95, .91)], x, x + .18, "White")
     return [p]
-
-
-def car_sedan(): return town_car("sedan", "sedan")
-def car_taxi(): return town_car("taxi", "taxi")
-def car_pickup(): return town_car("pickup", "pickup")
-def car_van(): return town_car("van", "van")
 
 
 def bus():
-    p = Part("Bus")
-    p.box((0, 0, 1.62), (2.42, 12.0, 2.44), "Paint", .12, (.97, .995))
-    p.box((0, 0, .42), (2.46, 12.06, .2), "Dark", .03)
-    p.box((0, 0, 1.08), (2.47, 12.04, .16), "Trim", 0)
-    for s in (-1, 1):
-        for i in range(6):
-            y = -4.9 + i * 1.75
-            p.box((s * 1.2, y, 1.95), (.08, 1.42, .86), "Glass", 0, rot=(("Y", -s * 1.5),))
-        p.box((s * 1.2, 5.2, 1.5), (.08, .9, 1.8), "Glass", 0)
-        p.box((s * .9, -6.02, .82), (.3, .08, .22), "TailLamp", .02).box((s * .9, 6.02, .8), (.34, .08, .22), "Lamp", .02)
-    p.box((0, -5.99, 2.0), (1.9, .08, .8), "Glass", 0).box((0, 5.99, 1.85), (2.1, .08, 1.2), "Glass", 0)
-    p.box((0, -6.02, 1.3), (1.0, .05, .34), "White", .02).box((0, 6.02, 2.62), (1.3, .05, .22), "Dark", 0)
-    # Roof you can drive on: safe-looking strip with arrows.
-    p.box((0, 0, 2.86), (2.1, 11.6, .06), "White", 0)
+    p = Part("Bus").box((0, 0, 1.6), (2.46, 12.0, 2.5), "Paint", .16).box((0, 0, .42), (2.5, 12.1, .22), "Dark", .04).box((0, 0, 1.08), (2.49, 12.04, .16), "Trim", 0)
+    for i in range(6):
+        p.mirror(lambda k: p.box((k * 1.22, -4.9 + i * 1.75, 1.95), (.06, 1.42, .92), "Glass", 0))
+    p.mirror(lambda k: p.box((k * 1.22, 5.2, 1.5), (.06, .9, 1.8), "Glass", 0))
+    p.box((0, -5.99, 2.0), (1.9, .08, .86), "Glass", 0).box((0, 5.99, 1.85), (2.1, .08, 1.2), "Glass", 0)
+    lamps(p, .9, 6.03, .8, .15); tails(p, .9, -6.03, .82, .34)
+    p.box((0, -6.02, 1.3), (1.0, .05, .3), "White", .02)
+    p.box((0, 0, 2.86), (2.1, 11.6, .06), "White", 0)      # Roof you can drive on, with arrows.
     for i in range(5):
-        y = -4.6 + i * 2.3
-        for s in (-1, 1):
-            p.box((s * .3, y, 2.895), (.24, .9, .03), "Paint", 0, rot=(("Z", s * 45),))
-    road_wheels(p, 1.1, (-3.7, 3.8), .46)
+        p.mirror(lambda k: p.box((k * .3, -4.6 + i * 2.3, 2.895), (.24, .9, .03), "Paint", 0, rot=(("Z", k * 45),)))
+    road_wheels(p, 1.1, (-3.7, 3.8), .46, .3)
     return [p]
+
 
 # ------------------------------------------------------------------ Ramp ---
 
 def ramp():
-    """8 m long, 1.6 m high. The bright chevrons mark where to swipe up."""
+    """8 m long, 1.6 m high. The bright arrows mark where to swipe up."""
     p = Part("Ramp")
-    L, H, W = 8.0, 1.6, 1.3
-    def at(t, up=0):  # t: 0 at the bottom, 1 at the top
-        return -L / 2 + t * L, t * H + up
-    def face(points, color, outward):
-        a, b, c = (Vector(v) for v in points[:3])
-        if (b - a).cross(c - a).dot(Vector(outward)) < 0:
-            points = points[::-1]
-        bm = bmesh.new()
-        bm.faces.new([bm.verts.new(v) for v in points])
-        p._add(bm, color, Matrix())
-    def slab(t0, t1, x0, x1, up, color):
-        (y0, z0), (y1, z1) = at(t0, up), at(t1, up)
-        face([(x0, y0, z0), (x1, y0, z0), (x1, y1, z1), (x0, y1, z1)], color, (0, 0, 1))
-    slab(0, 1, -W, W, 0, "Metal")
-    for s in (-1, 1):
-        for i in range(8):   # Yellow and black edges.
-            slab(i / 8, (i + 1) / 8, s * W - (.2 if s > 0 else 0), s * W + (.2 if s < 0 else 0), .02, "Yellow" if i % 2 == 0 else "Dark")
-        face([(s * W, -L / 2, 0), (s * W, L / 2, 0), (s * W, L / 2, H)], "Orange", (s, 0, 0))
-    face([(W, L / 2, 0), (-W, L / 2, 0), (-W, L / 2, H), (W, L / 2, H)], "Dark", (0, 1, 0))
-    slab(.5, 1, -W + .2, W - .2, .02, "Blue")
-    for i in range(3):       # Glowing chevrons on the swipe zone.
-        t = .54 + i * .15
-        for s in (-1, 1):
-            face([(x, *at(t + dt, .05)) for x, dt in ((0, .09), (s * .85, 0), (s * .85, .055), (0, .145))], "Glow", (0, 0, 1))
-    p.soft = 1
+    p.skin([[(x, -4.0, 0), (x, 4.0, 0), (x, 4.0, 1.6), (x, 3.85, 1.6), (x, -4.0, .03)] for x in (-1.3, 1.3)], "Blue")
+    def slab(y0, y1, x0, x1, up, color):
+        z = lambda y: (y + 4) * .2 + up
+        p.skin([[(x, y0, z(y0)), (x, y1, z(y1)), (x, y1, z(y1) - .05), (x, y0, z(y0) - .05)] for x in (x0, x1)], color)
+    slab(-3.9, 3.85, -1.14, 1.14, .035, "Metal")
+    slab(0, 3.8, -1.05, 1.05, .05, "Navy")
+    for i in range(3):
+        for k in (-1, 1):
+            y, at = .35 + i * 1.15, lambda x, y: (x, y, (y + 4) * .2 + .075)
+            q = [at(0, y + .75), at(k * .85, y), at(k * .85, y + .42), at(0, y + 1.17)]
+            p.skin([q, [(a, b, c - .05) for a, b, c in q]], "Glow")
     return [p]
 
-# ------------------------------------------------ Standing drivers, podium ---
-# For the start page and the podium. Separate arms and legs, so the game can pose
-# them, plus a Happy and a Sad face (it shows one of the two).
-# [suit, trim, hands, shoes, mouth (y, z), eyebrows (y, z), face colour]
-STANDING = {
-    "rookie": ("Suit", "SuitTrim", "Skin", "Dark", (.325, .14), (.305, .545), "Eye"),
-    "chef": ("White", "Red", "SkinTan", "Dark", (.345, .05), (.33, .56), "Eye"),
-    "viking": ("WoodDark", "Gold", "Skin", "Dark", (.415, .1), (.32, .54), "Eye"),
-    "froggy": ("Frog", "FrogLight", "SkinDeep", "Green", (.345, .19), (.345, .54), "Eye"),
-    "robo": ("Metal", "Glow", "Mint", "Dark", (.365, .285), (.355, .555), "Glow"),
-    "astro": ("White", "Orange", "White", "Metal", (.33, .2), (.33, .56), "Eye"),
-}
 
-
-def standing(who):
-    suit, trim, hands, shoes, mouth, brows, ink = STANDING[who]
-    up = .94                                                    # Where the head sits.
-    h = DRIVERS["driver_" + who]()[-1]
-    h.origin = Vector((0, 0, up))
-    b = Part("Torso", (0, 0, .4))
-    b.box((0, 0, .27), (.56, .42, .56), suit, .09, (.8, .82)).box((0, .19, .28), (.12, .06, .46), trim, 0)
-    b.box((0, 0, .06), (.58, .44, .1), "Dark" if trim != "Glow" else "Glow", .02)
-    if who == "chef":
-        b.box((0, .06, .52), (.46, .34, .12), "Red", .04)
-    if who == "astro":
-        b.box((0, -.26, .28), (.44, .2, .5), "Metal", .06)
-    parts = [b, h]
-    for s, side in ((-1, "L"), (1, "R")):
-        parts.append(Part("Leg" + side, (s * .15, 0, .42)).box((0, 0, -.17), (.22, .25, .4), suit, .05).box((0, .05, -.355), (.24, .38, .13), shoes, .04))
-        parts.append(Part("Arm" + side, (s * .27, 0, .86)).box((0, 0, -.16), (.18, .21, .42), suit, .05).box((0, 0, -.42), (.18, .2, .18), hands, .05))
-    y, z = mouth
-    grin = [(-.13, .035), (.13, .035), (.11, -.025), (.06, -.075), (0, -.09), (-.06, -.075), (-.11, -.025)]
-    happy = poly(Part("Happy", (0, 0, up)), (0, y, z), grin, .05, ink)
-    if ink == "Eye":
-        poly(happy, (0, y + .012, z), [(-.06, -.045), (.06, -.045), (.045, -.068), (0, -.08), (-.045, -.068)], .05, "Red")
-    sad = Part("Sad", (0, 0, up))
-    for i in range(5):
-        a = math.radians(30 + i * 30)
-        sad.box((math.cos(a) * .115, y, z - .09 + math.sin(a) * .085), (.075, .05, .035), ink, 0, rot=(("Y", 90 - math.degrees(a)),))
-    for s in (-1, 1):
-        sad.box((s * .17, brows[0], brows[1]), (.19, .05, .045), ink, 0, rot=(("Y", s * 24),))
-    return parts + [happy, sad]
-
+# ------------------------------------------------------------------ Podium ---
 
 def digit(p, n, at, h, color):
     """Blocky number, made to be read from the front (+Y)."""
@@ -983,118 +950,132 @@ def podium():
 
 
 # ------------------------------------------------------------------ City ---
+# One colour per house: the wall, a darker shade and a lighter shade of it (the
+# game mixes those). Front = -Y, ground at 0, 5 m underground for hills.
 
-def windows(p, w, rows, z0, dz, n, y=-.02, size=(.95, 1.15), lit=()):
-    for r in range(rows):
-        for i in range(n):
-            x = (i - (n - 1) / 2) * (w - 1.2) / n
-            z = z0 + r * dz
-            p.box((x, y, z), (size[0] + .2, .12, size[1] + .2), "WallTrim", 0)
-            p.box((x, y - .04, z), (size[0], .1, size[1]), "WindowLit" if (r * 7 + i * 3) % 5 in lit else "Window", 0)
+def window(p, x, z, w=1.35, h=1.75):
+    p.box((x, 0, z), (w + .3, .2, h + .3), "WallLight", 0).box((x, -.07, z), (w, .14, h), "Window", 0).box((x, -.16, z - h / 2 - .1), (w + .5, .4, .18), "WallDark", 0)
 
 
-def shopfront(p, w, awning=True, h=3.1):
-    p.box((0, -.06, h / 2), (w - .5, .16, h - .3), "WallTrim", 0)
-    for s in (-1, 1):
-        p.box((s * w * .26, -.12, 1.45), (w * .32, .12, 1.9), "WindowLit", 0)
-    p.box((0, -.12, 1.25), (1.1, .12, 2.4), "Roof", 0).box((0, -.17, 1.7), (.7, .06, 1.0), "Window", 0)
-    if awning:
-        n = 8
-        for i in range(n):
-            x = -w * .45 + (i + .5) * w * .9 / n
-            p.box((x, -.7, h + .02), (w * .9 / n, 1.35, .12), "Awning" if i % 2 == 0 else "White", 0, rot=(("X", 18),))
-            p.box((x, -1.34, h - .32), (w * .9 / n, .06, .3), "Awning" if i % 2 == 0 else "White", 0)
+def door(p, x, w=1.3, h=2.5):
+    p.box((x, 0, h / 2 + .1), (w + .34, .24, h + .24), "WallLight", 0).box((x, -.08, h / 2 + .05), (w, .16, h - .1), "WallDark", 0).box((x, -.5, .13), (w + .7, 1.0, .26), "Concrete")
 
 
-# Buildings: the front faces -Y, ground at 0, and they reach 5 m underground for hills.
+def house(w, h, d=8):
+    p = Part("Building").box((0, d / 2, (h - 5) / 2), (w, d, h + 5), "Wall", .35).box((0, d / 2, -2.2), (w + .2, d + .2, 5.4), "WallDark", .25)
+    return p.box((0, d / 2, h + .1), (w + .5, d + .5, .55), "WallLight", .18).box((0, d / 2, h + .38), (w - .5, d - .5, .06), "WallDark", 0)
+
+
+def awning(p, w, z):
+    for i in range(8):
+        x = (i - 3.5) * w / 8
+        c = "Awning" if i % 2 else "White"
+        p.box((x, -.75, z), (w / 8, 1.6, .16), c, 0, rot=(("X", 22),)).box((x, -1.46, z - .43), (w / 8, .08, .3), c, 0)
+
 
 def bld_shop():
-    p = Part("Building").box((0, 4, 1.5), (10, 8, 13), "Wall", 0)
-    shopfront(p, 10)
-    windows(p, 10, 1, 5.4, 3, 4, lit=(1,))
-    return [p.box((0, 3.95, 8.1), (10.5, 8.5, .5), "WallTrim", .08).box((3, 5, 8.8), (1.6, 1.6, 1.2), "Metal", .06)]
+    p = house(10, 7.6)
+    door(p, 0); awning(p, 9, 3.55)
+    p.mirror(lambda k: p.box((k * 2.9, 0, 1.6), (3.3, .2, 2.1), "WallLight", 0).box((k * 2.9, -.07, 1.6), (3.0, .14, 1.8), "Window", 0))
+    for i in range(4):
+        window(p, (i - 1.5) * 2.35, 5.75)
+    return [p.box((2.6, 5, 8.6), (1.8, 1.6, 1.3), "Metal")]
 
 
 def bld_brownstone():
-    p = Part("Building").box((0, 4, 4.5), (9, 8, 19), "Wall", 0)
-    windows(p, 9, 4, 4.9, 2.7, 3, lit=(2,))
-    p.box((0, -.05, 1.6), (8.6, .16, 3.2), "WallTrim", 0).box((-2.4, -.12, 1.3), (1.3, .14, 2.5), "Awning", 0)
-    for x in (.6, 2.8):
-        p.box((x, -.12, 1.7), (1.5, .14, 1.5), "Window", 0)
-    p.box((-2.4, -.6, .12), (1.9, 1.2, .25), "Concrete", .03)
-    return [p.box((0, 3.9, 14.1), (9.6, 8.6, .55), "WallTrim", .08).box((0, 3.9, 13.4), (9.2, 8.3, .3), "WallTrim", 0)
-            .cyl((2.4, 5, 15.6), .9, .9, 1.6, "Wood", 10).cyl((2.4, 5, 16.8), 1.05, 0, .8, "Roof", 10)]
+    p = house(9, 14.2)
+    door(p, -2.7)
+    for f in range(4):
+        for i in range(3):
+            if f or i:
+                window(p, (i - 1) * 2.7, 2.0 + f * 3.35)
+    return [p.cyl((2.2, 5, 15.6), .95, .95, 1.8, "Wood", 8).cyl((2.2, 5, 16.9), 1.15, .1, .9, "WoodDark", 8)]
 
 
 def bld_office():
-    p = Part("Building").box((0, 4.5, 8), (11, 9, 26), "Wall", 0)
-    for r in range(6):
-        z = 5 + r * 2.7
-        p.box((0, -.04, z), (10, .14, 1.5), "Window", 0)
-        for x in (-2.5, 0, 2.5):
-            p.box((x, -.1, z), (.22, .12, 1.6), "WallTrim", 0)
-        p.box((((r * 5) % 4 - 1.5) * 2.5, -.09, z), (2.2, .08, 1.3), "WindowLit", 0)
-    shopfront(p, 11, False)
-    return [p.box((0, 4.4, 21.2), (11.4, 9.4, .5), "WallTrim", .08).box((-2, 5, 22), (4, 3, 1.4), "Roof", .06)]
+    p = house(11, 20.6, 9)
+    door(p, 0, 2.2)
+    for f in range(6):
+        for i in range(4):
+            if f or i in (0, 3):
+                window(p, (i - 1.5) * 2.6, 2.0 + f * 3.3, 1.7, 1.9)
+    return [p.box((-2, 5, 21.7), (4, 3, 1.6), "Metal").box((3.2, 4, 22.2), (.16, .16, 3.0), "Metal", 0).box((3.2, 4, 23.7), (.4, .4, .4), "Red")]
 
 
 def bld_garage():
-    p = Part("Building").box((0, 4, .5), (12, 8, 11), "Wall", 0)
+    p = house(12, 5.9)
     for x in (-3, 3):
-        p.box((x, -.06, 1.7), (4.4, .16, 3.4), "WallTrim", 0)
-        for k in range(5):
-            p.box((x, -.12, .5 + k * .64), (4, .12, .56), "Metal", 0)
-    board(p, (0, -.1, 4.5), 11, .8, "Yellow", "Dark", 14, .2)
-    return [p.box((0, 3.95, 6.1), (12.4, 8.4, .4), "Roof", .06)]
+        p.box((x, 0, 1.75), (4.6, .22, 3.7), "WallLight", 0).box((x, -.05, 1.7), (4.0, .16, 3.4), "Metal", 0)
+        for k in range(3):
+            p.box((x, -.12, .9 + k * .85), (4.0, .08, .12), "Rim", 0)
+    board(p, (0, -.1, 4.6), 11, .8, "Yellow", "Dark", 14, .2)
+    return [p.box((-3, 5, 6.7), (1.8, 1.6, 1.0), "Metal")]
 
 
 def tree():
-    p = Part("Tree").box((0, 0, .2), (1.3, 1.3, .6), "Concrete", .06).box((0, 0, .46), (1.05, 1.05, .1), "WoodDark", 0)
-    p.cyl((0, 0, 1.4), .15, .11, 2.0, "WoodDark", 7).ball((0, 0, 3.0), (1.15, 1.15, 1.05), "Leaf", 8, 6)
-    return [p.ball((.45, -.2, 3.7), (.75, .75, .7), "LeafLight", 7, 5)]
+    p = Part("Tree").box((0, 0, .1), (1.2, 1.2, .5), "Concrete").box((0, 0, .36), (.94, .94, .06), "WoodDark", 0).cyl((0, 0, 1.2), .17, .12, 1.8, "WoodDark", 6)
+    return [p.box((0, 0, 2.75), (2.1, 2.0, 1.7), "Leaf", .45, (.86, .86)).box((.1, -.05, 3.85), (1.5, 1.45, 1.2), "LeafLight", .36, (.7, .7))]
 
 
 def street_lamp():
     """Leans over the road: +X is the road side."""
-    p = Part("StreetLamp").cyl((0, 0, .2), .26, .18, .5, "Dark", 8).cyl((0, 0, 3.0), .1, .07, 5.6, "Metal", 8)
-    p.box((.45, 0, 5.95), (1.1, .1, .1), "Metal", .02, rot=(("Y", -14),))
-    return [p.box((1.1, 0, 6.05), (.8, .3, .14), "Dark", .04).box((1.1, 0, 5.96), (.6, .22, .06), "Lamp", 0)]
+    p = Part("StreetLamp").cyl((0, 0, .2), .26, .18, .5, "Dark", 8).cyl((0, 0, 2.9), .1, .075, 5.4, "Metal", 8).box((.2, 0, 5.75), (.14, .14, .66), "Metal", .02, rot=(("Y", 45),))
+    return [p.box((.85, 0, 5.96), (.95, .14, .14), "Metal", .02).box((1.4, 0, 5.98), (.8, .4, .18), "Dark", None, (.8, .8)).box((1.4, 0, 5.87), (.62, .3, .07), "Lamp", 0)]
 
 
 def traffic_light():
-    p = Part("TrafficLight").cyl((0, 0, .2), .24, .18, .5, "Dark", 8).cyl((0, 0, 3.2), .11, .09, 6.2, "Metal", 8)
-    p.box((2.0, 0, 6.1), (4.0, .12, .12), "Metal", .02)
+    p = Part("TrafficLight").cyl((0, 0, .2), .26, .18, .5, "Dark", 8).cyl((0, 0, 3.2), .11, .09, 6.2, "Metal", 8).box((2.0, 0, 6.2), (4.0, .14, .14), "Metal", .02)
     for x in (2.2, 3.8):
-        p.box((x, 0, 5.75), (.5, .34, 1.35), "Yellow", .06).box((x, -.16, 5.75), (.36, .08, 1.2), "Dark", 0)
-        for z, c in ((6.12, "Red"), (5.75, "Yellow"), (5.38, "Frog")):
-            p.cyl((x, -.22, z), .13, .13, .06, c, 10, X90)
+        p.box((x, 0, 5.65), (.54, .38, 1.4), "Yellow", .07)
+        for z, c in ((6.07, "Red"), (5.65, "Orange"), (5.23, "Frog")):
+            p.box((x, -.19, z), (.38, .06, .36), "Dark", .05).cyl((x, -.24, z), .14, .14, .06, c, 8, X90)
     return [p]
 
 
 def hydrant():
-    p = Part("Hydrant").lathe((0, 0, 0), [(0, 0, "Red"), (.24, 0, "Red"), (.24, .1, "Red"), (.16, .14, "Red"), (.16, .55, "Red"), (.23, .58, "Red"), (.23, .66, "Red"), (.14, .8, "White"), (0, .86, "White")], 10)
-    return [p.cyl((0, 0, .42), .08, .08, .56, "White", 8, Y90)]
+    p = Part("Hydrant").cyl((0, 0, .06), .26, .26, .16, "Red", 8, cut=.03).cyl((0, 0, .38), .18, .18, .56, "Red", 8).cyl((0, 0, .74), .23, .11, .2, "Red", 8)
+    return [p.box((0, 0, .88), (.11, .11, .1), "Metal", .02).cyl((0, 0, .48), .09, .09, .6, "Metal", 8, Y90)]
 
 
 def bench():
-    p = Part("Bench").box((0, 0, .46), (1.8, .5, .1), "Wood", .02).box((0, .24, .8), (1.8, .1, .4), "Wood", .02)
-    for s in (-1, 1):
-        p.box((s * .7, .02, .23), (.1, .46, .46), "Dark", 0)
-    return [p]
+    p = Part("Bench")
+    for y in (-.22, 0, .22):
+        p.box((0, y, .46), (1.8, .18, .08), "Wood", .02)
+    for z in (.68, .9):
+        p.box((0, .36, z), (1.8, .08, .17), "Wood", .02, rot=(("X", -10),))
+    return [p.mirror(lambda k: p.box((k * .7, 0, .22), (.1, .56, .42), "Dark", .02).box((k * .7, .4, .7), (.09, .07, .6), "Dark", .01, rot=(("X", -10),)))]
+
+
+def bin():
+    return [Part("Bin").box((0, 0, .5), (.62, .56, .92), "Green", None, (1.1, 1.1)).box((0, 0, 1.0), (.76, .7, .14), "Dark").box((0, -.3, .78), (.36, .06, .14), "Dark", .01)]
+
+
+def tyres():
+    """A stack by the road, like on a race track."""
+    p = Part("Tyres")
+    for i, c in enumerate(("Red", "White", "Red")):
+        p.cyl((0, 0, .17 + i * .34), .46, .46, .33, c, 12, cut=.09)
+    return [p.cyl((0, 0, 1.0), .24, .24, .05, "Dark", 12)]
+
+
+def bus_stop():
+    p = Part("BusStop").box((0, .1, 2.55), (3.4, 1.7, .16), "Blue", None, rot=(("X", -7),)).box((0, .72, 1.3), (3.0, .06, 1.7), "Glass", 0)
+    p.mirror(lambda k: p.box((k * 1.5, .72, 1.25), (.12, .12, 2.6), "Metal", .02).box((k * 1.5, -.45, 1.2), (.12, .12, 2.5), "Metal", .02))
+    return [p.box((0, .4, .5), (2.4, .5, .1), "Wood", .02).mirror(lambda k: p.box((k * .9, .4, .24), (.1, .4, .46), "Dark", .02))]
 
 
 CARS = dict(car_formula=car_formula, car_hotrod=car_hotrod, car_muscle=car_muscle, car_exotic=car_exotic, car_icecream=car_icecream, car_monster=car_monster, car_stealth=car_stealth, car_ducky=car_ducky)
 WHEELS = dict(wheel_slick=wheel_slick, wheel_offroad=wheel_offroad, wheel_bouncy=wheel_bouncy, wheel_flame=wheel_flame, wheel_neon=wheel_neon, wheel_donut=wheel_donut)
 EXTRAS = dict(extra_crown=extra_crown, extra_headphones=extra_headphones, extra_cape=extra_cape, toolbox=toolbox)
-DRIVERS = dict(driver_rookie=driver_rookie, driver_chef=driver_chef, driver_viking=driver_viking, driver_froggy=driver_froggy, driver_robo=driver_robo, driver_astro=driver_astro)
-STAND = {"stand_" + who: (lambda who=who: standing(who)) for who in STANDING}
+DRIVERS = {"driver_" + who: (lambda who=who: seated(who)) for who in PEOPLE}
+STAND = {"stand_" + who: (lambda who=who: standing(who)) for who in PEOPLE}
 STAND["podium"] = podium
 GOODIES = dict(coin=coin, item_box=item_box, turbo=turbo, rocket=rocket, shield=shield, glove=glove, spill=spill, puddle=puddle, horn=horn, spring=spring, magnet=magnet, paint=paint, drone=drone, hook=hook)
 ROAD = dict(cones=cones, barricade=barricade, barrel=barrel, boom=boom, boxes=boxes, oil=oil, pipe=pipe, sign=sign, closed=closed, dumpster=dumpster, bollards=bollards, ramp=ramp)
-TRAFFIC = dict(car_sedan=car_sedan, car_taxi=car_taxi, car_pickup=car_pickup, car_van=car_van, bus=bus)
-CITY = dict(bld_shop=bld_shop, bld_brownstone=bld_brownstone, bld_office=bld_office, bld_garage=bld_garage, tree=tree, street_lamp=street_lamp, traffic_light=traffic_light, hydrant=hydrant, bench=bench)
+TRAFFIC = {"car_" + kind: (lambda kind=kind: town_car(kind)) for kind in ("sedan", "taxi", "pickup", "van")}
+TRAFFIC["bus"] = bus
+CITY = dict(bld_shop=bld_shop, bld_brownstone=bld_brownstone, bld_office=bld_office, bld_garage=bld_garage, tree=tree, street_lamp=street_lamp, traffic_light=traffic_light, hydrant=hydrant, bench=bench, bin=bin, tyres=tyres, bus_stop=bus_stop)
 ASSETS = {**CARS, **WHEELS, **EXTRAS, **DRIVERS, **STAND, **GOODIES, **ROAD, **TRAFFIC, **CITY}
-ICON_NAMES = ("turbo", "rocket", "shield", "glove", "spill", "horn", "spring", "magnet", "paint", "drone", "hook", "coin")
 
 
 def build_all(scene):

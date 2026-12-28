@@ -39,7 +39,7 @@ func _build() -> void:
 		_hang(_parts[part], _parts.Head if part in ["Happy", "Sad"] else _parts.Torso)
 	for side: float in [-1.0, 1.0]:
 		var tear := LowPoly.new().ball(Vector3.ZERO, Vector3(0.05, 0.075, 0.04), Color("5cc4ff"), 6, 4).node(Palette.bright())
-		tear.position.x = side * 0.17
+		tear.position.x = side * 0.2
 		_parts.Head.add_child(tear)
 		_tears.append(tear)
 
@@ -105,5 +105,5 @@ func _cry() -> void:
 	_parts.ArmR.rotation = Vector3(0.34 - 0.1 * sin(_clock * 1.6), 0.0, 0.04)
 	for i in _tears.size():
 		var fall := fmod(_clock * 1.15 + i * 0.5, 1.0)
-		_tears[i].position = Vector3(_tears[i].position.x, 0.36 - 0.55 * fall * fall, -0.38 - 0.06 * fall)
+		_tears[i].position = Vector3(_tears[i].position.x, 0.36 - 0.55 * fall * fall, -0.42 - 0.06 * fall)
 		_tears[i].scale = Vector3.ONE * minf(fall * 5.0, 1.0) * (1.0 if fall < 0.92 else 0.01)
