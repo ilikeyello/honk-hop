@@ -22,9 +22,19 @@ Open `project.godot` in Godot 4.7 and press Play. The main scene is `scenes/main
 - `scripts/`: the game. `race_sim.gd` holds all the race rules, `course_layout.gd` builds the tracks, `stage.gd` is the start screen and podium, and `game.gd` shows it all on screen.
 - `art/`: models, icons and colors
 - `audio/`: sounds
-- `tools/`: scripts that make the models (Blender), sounds and garage pictures
+- `tools/`: scripts that make the models (Blender), sounds, button icons and garage pictures
 
-Add or change unlocks in `scripts/catalog.gd`: every car body, wheel, paint, driver and style is one line there.
+Easy things to change:
+
+- `scripts/catalog.gd`: every car body, wheel, paint, driver and style is one line
+- `scripts/toolboxes.gd`: toolbox prices, chances and coins
+- `scripts/powers.gd`: power-up prices and upgrades
+- `scripts/challenges.gd`: daily, weekly and main challenges, and their XP
+
+## Not real yet
+
+- The friends in the list are practice ones, and private matches are against bots. Online play needs a server.
+- The coin store shows prices, but nothing can be bought.
 
 ## Branches
 
