@@ -53,8 +53,8 @@ static func count(id: String, amount := 1) -> void:
 	fresh()
 	var g := SaveData.goals
 	g.total[id] = g.total.get(id, 0) + amount
-	for list: Array in [g.daily, g.weekly]:
-		for one: Dictionary in list:
+	for lines: Array in [g.daily, g.weekly]:
+		for one: Dictionary in lines:
 			if one.id == id:
 				one.have += amount
 
