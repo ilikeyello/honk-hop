@@ -5,7 +5,7 @@ class_name CoinStore
 
 const EXTRAS := {
 	"no_ads": ["No Ads", "No ads. Ever.", "$2.99", "noads"],
-	"double_coins": ["Double Coins", "Every coin counts twice, forever.", "$4.99", "double_coins"],
+	"double_coins": ["Double Coins", "Every coin counts twice.", "$4.99", "double_coins"],
 }
 const PACKS := {
 	"coins_500": [500, "$0.99", "coin"],

@@ -114,6 +114,7 @@ func go_to(where: Page) -> void:
 
 func refresh() -> void:
 	_wallet.text = "Free!" if Tuning.on("free_coins") else UiKit.short(SaveData.coins)
+	_wallet.add_theme_font_size_override("font_size", UiKit.fit(_wallet.text, 27, 88))
 	_level.fill(SaveData.xp, SaveData.xp)
 	_badge.get_child(0).text = str(SaveData.boxes)
 	_badge.visible = SaveData.boxes > 0
@@ -444,8 +445,8 @@ func _build_top(col: Control) -> void:
 	top.add_child(wallet)
 	var row := UiKit.row(6)
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 8
-	row.offset_right = -10
+	row.offset_left = 10
+	row.offset_right = -16
 	row.offset_bottom = -6
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wallet.add_child(row)
@@ -458,7 +459,7 @@ func _build_top(col: Control) -> void:
 	var gear := UiKit.button("", 20, UiKit.GREEN, go_to.bind(Page.SETTINGS))
 	gear.custom_minimum_size = Vector2(66, 64)
 	gear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_put_picture(gear, "gear", 9)
+	UiKit.put_picture(gear, "gear", 9)
 	top.add_child(gear)
 
 
@@ -501,7 +502,7 @@ func _side_button(parent: Control, picture: String, words: String, color: Color,
 	b.offset_right = -14 if right else 112
 	b.offset_top = -180 + spot * 142
 	b.offset_bottom = b.offset_top + 98
-	_put_picture(b, picture, 13)
+	UiKit.put_picture(b, picture, 17)
 	parent.add_child(b)
 	var tag := UiKit.card(color.darkened(0.18), 3)
 	tag.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -582,13 +583,6 @@ func _red_dot(words: String) -> Control:
 	many.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dot.add_child(many)
 	return dot
-
-
-func _put_picture(b: Button, icon: String, margin: int) -> void:
-	var p := UiKit.picture(icon)
-	b.add_child(p)
-	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, margin)
-	p.offset_bottom -= 5
 
 
 func _build_garage(box: Control) -> void:
@@ -713,7 +707,7 @@ class NavButton extends Button:
 			add_theme_stylebox_override(state, StyleBoxEmpty.new())
 		_icon = UiKit.picture(picture)
 		add_child(_icon)
-		_words = UiKit.text(words, 21)
+		_words = UiKit.text(words, 18)
 		_words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		add_child(_words)
 		resized.connect(_place)

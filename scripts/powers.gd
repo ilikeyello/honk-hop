@@ -16,7 +16,7 @@ const INFO := {
 	Items.Kind.SHIELD: ["Shield", "Blocks one hit or crash."],
 	Items.Kind.MAGNET: ["Coin Magnet", "Coins fly right to you."],
 	Items.Kind.SPILL: ["Oil Spill", "Drop it. Watch them slip."],
-	Items.Kind.SPRINGS: ["Springs", "Jump high enough for a bus roof."],
+	Items.Kind.SPRINGS: ["Springs", "Jump up to a bus roof."],
 	Items.Kind.GLOVE: ["Boxing Glove", "Punches the racer ahead."],
 	Items.Kind.PAINT: ["Paint Balloon", "Splat! They can't see a thing."],
 	Items.Kind.HOOK: ["Grapple", "Pulls you up to the racer ahead."],

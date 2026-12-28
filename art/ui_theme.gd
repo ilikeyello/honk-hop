@@ -5,6 +5,10 @@ static var _theme: Theme
 
 
 ## For small words: slimmer, so more fits.
+static func big_font() -> Font:
+	return load("res://art/fonts/titan_one.ttf")
+
+
 static func small_font() -> Font:
 	return load("res://art/fonts/lilita_one.ttf")
 
@@ -59,7 +63,9 @@ static func _track_bar(color: Color) -> StyleBoxFlat:
 ## Small sticker with a coin and a number. Its label is in get_meta("label").
 static func coin_counter() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", blob(Palette.PURPLE, 18, 8))
+	var box := blob(Palette.PURPLE, 18, 8)
+	box.content_margin_right = 18
+	panel.add_theme_stylebox_override("panel", box)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var row := HBoxContainer.new()

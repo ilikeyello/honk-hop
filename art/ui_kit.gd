@@ -44,7 +44,32 @@ static func icon_of(name: String) -> Texture2D:
 
 static func make_round(b: Button) -> void:
 	for box: String in ["normal", "hover", "pressed"]:
-		(b.get_theme_stylebox(box) as CandyBox).radius = 60
+		(b.get_theme_stylebox(box) as CandyBox).circle = true
+
+
+## Puts a picture in the middle of a button's face.
+static func put_picture(b: Button, icon: String, margin: int) -> TextureRect:
+	var p := picture(icon)
+	b.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, margin)
+	p.offset_top -= 3 # The button's bottom edge is thicker.
+	p.offset_bottom -= 3
+	return p
+
+
+## The biggest size, up to `font_size`, at which words (outline too) fit in `width`.
+static func fit(words: String, font_size: int, width: float) -> int:
+	while font_size > 12 and wide(words, font_size) > width:
+		font_size -= 1
+	return font_size
+
+
+static func wide(words: String, font_size: int) -> float:
+	var l := text(words, font_size)
+	var font: Font = l.get_theme_font("font") if font_size <= 22 else UiTheme.big_font()
+	var out := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + l.get_theme_constant("outline_size")
+	l.free()
+	return out
 
 
 static func picture(icon: String, big := 0.0) -> TextureRect:
@@ -122,16 +147,18 @@ static func _let_scroll(node: Node) -> void:
 ## A button that is a price with a coin.
 static func price_button(coins: int, can_pay: bool, action: Callable) -> Button:
 	var b := button("", 26, GREEN if can_pay else Palette.BLENDER["Metal"], action)
-	b.custom_minimum_size = Vector2(138, 64)
+	b.custom_minimum_size = Vector2(146, 64)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var r := row(5)
 	r.alignment = BoxContainer.ALIGNMENT_CENTER
 	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.offset_left = 12
+	r.offset_right = -14
 	r.offset_bottom = -6
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(r)
 	r.add_child(picture("coin", 34))
-	r.add_child(text(commas(coins), 26))
+	r.add_child(text(commas(coins), fit(commas(coins), 26, 86)))
 	return b
 
 

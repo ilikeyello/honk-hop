@@ -96,7 +96,7 @@ func refresh() -> void:
 		_note.text = "It's %s's match, so %s picks the rules." % [friends.host.name, friends.host.name]
 	else:
 		_go.text = "START"
-		_note.text = "Just for fun: no coins, XP or rankings. Bots take the empty seats."
+		_note.text = "Just for fun: no coins, XP or rankings."
 
 
 func rules() -> Dictionary:

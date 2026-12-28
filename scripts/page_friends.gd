@@ -78,4 +78,5 @@ func _line(f: Friends.Friend) -> Button:
 	else:
 		row.add_child(UiKit.picture("trophy", 40))
 		row.add_child(UiKit.text(str(f.wins), 25, Palette.YELLOW))
+		row.offset_right -= 8
 	return b

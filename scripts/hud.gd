@@ -234,7 +234,10 @@ func _build_progress() -> void:
 
 func _sticker(parent: Control, color: Color, font_size: int) -> Label:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.blob(color, 18, 12))
+	var box := UiTheme.blob(color, 18, 12)
+	box.content_margin_left = 18
+	box.content_margin_right = 18
+	panel.add_theme_stylebox_override("panel", box)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	parent.add_child(panel)
@@ -324,14 +327,14 @@ func _build_card() -> void:
 func _round_button(icon: String, words: String, color: Color, action: Callable) -> Control:
 	var col := UiKit.column(0)
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.custom_minimum_size.x = 108 # Both sides the same, so Race Again is in the middle.
 	var b := UiKit.button("", 20, color, action, 5.0)
 	UiKit.make_round(b)
 	b.custom_minimum_size = Vector2(104, 104)
 	col.add_child(b)
-	var p := UiKit.picture(icon)
-	b.add_child(p)
-	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 15)
-	var label := UiKit.text(words, 21)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UiKit.put_picture(b, icon, 18)
+	var label := UiKit.text(words, UiKit.fit(words, 21, 106))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(label)
 	return col
