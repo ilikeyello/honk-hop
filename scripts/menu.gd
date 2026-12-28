@@ -176,7 +176,7 @@ func _press_gift() -> void:
 func _show_gift() -> void:
 	var left := ceili(SaveData.gift_wait())
 	if left > 0:
-		_gift_time.text = "%d:%02d:%02d" % [left / 3600, left / 60 % 60, left % 60]
+		_gift_time.text = "%d:%02d:%02d" % [int(left / 3600.0), int(left / 60.0) % 60, left % 60]
 		_gift.rotation = 0.0
 	else:
 		_gift_time.text = "OPEN!"
@@ -637,13 +637,13 @@ class NavButton extends Button:
 	var _words: Label
 	var _on := false
 
-	func _init(words: String, icon: String) -> void:
+	func _init(words: String, picture: String) -> void:
 		focus_mode = Control.FOCUS_NONE
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		custom_minimum_size.y = Menu.NAV_HEIGHT - 6
 		for state: String in ["normal", "hover", "pressed"]:
 			add_theme_stylebox_override(state, StyleBoxEmpty.new())
-		_icon = UiKit.picture(icon)
+		_icon = UiKit.picture(picture)
 		add_child(_icon)
 		_words = UiKit.text(words, 21)
 		_words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
