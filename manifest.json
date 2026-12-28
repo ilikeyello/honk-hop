@@ -1,0 +1,10 @@
+{
+	"name": "Honk Hop Racers",
+	"short_name": "Honk Hop",
+	"start_url": "./",
+	"display": "fullscreen",
+	"orientation": "portrait",
+	"background_color": "#2b2140",
+	"theme_color": "#2b2140",
+	"icons": [{ "src": "index.apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }]
+}
