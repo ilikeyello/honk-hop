@@ -126,4 +126,12 @@ save("lock", 0.16, lambda t, k: tri((988 if t < 0.05 else 1480) * t) * (1 - k), 
 
 nb8 = noise_band()
 save("wind", 0.6, lambda t, k: nb8(500 + 2400 * math.sin(math.pi * k)) * math.sin(math.pi * k), 0.5)
+def womp(t, k):  # Wah, wah, wah, waaaah.
+    n = min(3, int(t / 0.3))
+    f, local = (311, 294, 277, 247)[n], t - n * 0.3
+    long = 0.9 if n == 3 else 0.3
+    f *= 1 + (0.02 * math.sin(math.tau * 6 * local) if n == 3 else 0)
+    mouth = 0.35 + 0.65 * math.sin(math.pi * min(1, local / long * 1.15 + 0.1))
+    return (soft_square(f * t) * mouth + 0.5 * tri(f * t)) * max(0, 1 - local / long) ** 0.45
+save("womp", 1.8, womp, 0.5)
 print("ok")

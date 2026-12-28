@@ -19,7 +19,7 @@ On iPhone, open the link in Safari, tap Share, then "Add to Home Screen" to play
 
 Open `project.godot` in Godot 4.7 and press Play. The main scene is `scenes/main.tscn`.
 
-- `scripts/`: the game. `race_sim.gd` holds all the race rules, and `game.gd` shows them on screen.
+- `scripts/`: the game. `race_sim.gd` holds all the race rules, `course_layout.gd` builds the tracks, `stage.gd` is the start screen and podium, and `game.gd` shows it all on screen.
 - `art/`: models, icons and colors
 - `audio/`: sounds
 - `tools/`: scripts that make the models (Blender) and sounds

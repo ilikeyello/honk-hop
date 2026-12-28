@@ -9,8 +9,15 @@ const ROOF := 2.9            ## On top of a bus.
 const GO := 1                ## Drives along with you.
 const COME := -1             ## Drives towards you!
 
-## [ends at this part of the race, metres between pieces]
-const STAGES: Array = [[0.25, 40.0], [0.6, 33.0], [1.0, 28.0]]
+## Easy pieces until this part of the race, then medium ones, then hard ones.
+const STAGES: Array[float] = [0.15, 0.42]
+## Metres between pieces: lots of room at the start, hardly any at the end.
+const GAP_START := 42.0
+const GAP_END := 19.0 ## A jump lands about 13 m after the obstacle. Leave time for the next move.
+## Extra jumps and ducks in the open lanes next to traffic. None at the start.
+const FILL_FROM := 0.08
+const FILL_SPACE := 19.0 ## Never closer than this to something in the same lane.
+const FILLERS: Array = [K.CONES, K.BARRICADE, K.PIPE, K.SIGN, K.BOXES, K.BOOM]
 
 ## A piece is a list of [lane, kind, metres from its start, height it stands on,
 ## GO or COME]. The last three can be left out. Pieces get mirrored at random.
@@ -94,7 +101,7 @@ const ROUTES: Array = [
 const HARD_ROUTES: Array = [
 	# A gap between the buses: jump it!
 	[[-1, K.RAMP, 4.0], [-1, K.BUS, 28.0], [-1, K.BUS, 49.0], [0, K.BUS, 64.0],
-		[-1, K.ITEM, 51.0, ROOF], [0, K.CLOSED, 40.0], [1, K.BARRICADE, 30.0], [1, K.SIGN, 46.0], [1, K.PIPE, 62.0]],
+		[-1, K.ITEM, 51.0, ROOF], [0, K.CLOSED, 40.0], [1, K.BARRICADE, 30.0], [1, K.SIGN, 50.0], [1, K.PIPE, 70.0]],
 ]
 
 
@@ -112,13 +119,15 @@ static func make(length: float, course_seed: int) -> Array[TrackFeature]:
 	var row_id := 0
 	while at < length - LAST_ROW:
 		var stage := 0
-		while stage < 2 and at / length > STAGES[stage][0]:
+		var heat := at / length # 0 at the start, 1 at the finish.
+		while stage < 2 and heat > STAGES[stage]:
 			stage += 1
-		var step: float = STAGES[stage][1]
+		var step := gap_at(heat, amount)
 		var piece: Array = []
-		if piece_id % 7 == 2 or piece_id % 7 == 6:
+		if piece_id % 7 == 2 or (piece_id % 7 == 6 and heat < 0.3):
 			if Tuning.on("items_on"):
 				piece = [[-1, K.ITEM], [0, K.ITEM], [1, K.ITEM]]
+				step = maxf(step * 0.75, 18.0)
 		elif piece_id % 7 == 5 and at < length - 160.0 and only < 0:
 			piece = _draw(decks, 3 if stage < 2 else 4, sources, rng)
 			step += 12.0 # A little room to land.
@@ -126,9 +135,14 @@ static func make(length: float, course_seed: int) -> Array[TrackFeature]:
 			piece = _draw(decks, 5 + stage, sources, rng)
 		elif rng.randf() < amount:
 			piece = _single_kind_piece(only as TrackFeature.Kind, rng) if only >= 0 else _draw(decks, stage, sources, rng)
+		if at > FIRST_ROW and piece.any(func(item: Array) -> bool: return item[1] == K.BARREL and _along(item) < 1.0):
+			at += TrackFeature.ROLL_DISTANCE * 0.8 # Barrels roll towards you.
 		var flip := -1 if rng.randf() < 0.5 else 1
 		var ends := 0.0
 		piece = piece.duplicate()
+		if moving:
+			_add_convoys(piece, heat * amount, rng)
+		_fill(piece, heat, amount, moving, rng)
 		piece.sort_custom(func(a: Array, b: Array) -> bool: return _along(a) < _along(b))
 		var row_start := -INF
 		for item: Array in piece:
@@ -150,6 +164,67 @@ static func make(length: float, course_seed: int) -> Array[TrackFeature]:
 		at += ends + step
 		piece_id += 1
 	return features
+
+
+## Metres between pieces at this part of the race.
+static func gap_at(heat: float, amount: float) -> float:
+	return maxf(lerpf(GAP_START, GAP_END, pow(heat, 0.5)) / maxf(amount, 1.0), 17.0)
+
+
+## Later in the race, cars and buses drive in groups instead of alone.
+static func _add_convoys(piece: Array, chance: float, rng: RandomNumberGenerator) -> void:
+	for item: Array in piece.duplicate():
+		if item.size() < 5 or rng.randf() > chance:
+			continue
+		var kind: TrackFeature.Kind = K.BUS if rng.randf() < 0.55 else K.CAR
+		var at: float = item[2] + TrackFeature.HALF_LENGTHS[item[1]] + TrackFeature.HALF_LENGTHS[kind] + 4.0
+		var free := true
+		for other: Array in piece:
+			if other[0] == item[0] and other != item and absf(_along(other) - at) < 16.0:
+				free = false
+		if free:
+			piece.append([item[0], kind, at, 0.0, item[4]])
+
+
+## Puts more to jump and duck in the lanes that have no traffic or ramp.
+## You can always get past these in your own lane, so there's always a way.
+static func _fill(piece: Array, heat: float, amount: float, moving: bool, rng: RandomNumberGenerator) -> void:
+	if heat < FILL_FROM or amount <= 0.0:
+		return
+	if piece.is_empty():
+		return
+	var ends := 0.0
+	var open: Array[int] = [-1, 0, 1]
+	for item: Array in piece:
+		var goes := moving and item.size() > 4
+		if goes or item[1] == K.RAMP or item[1] == K.PAD:
+			open.erase(item[0])
+		ends = maxf(ends, _along(item) + (TrackFeature.DRIVE_DISTANCE if goes and item[4] == GO else 0.0))
+	if ends < 30.0: # Just one row. Later on the lanes it left open fill up too.
+		if ends < 1.0 and heat > 0.3 and piece.size() < 3 and piece[0][1] != K.ITEM:
+			for lane: int in [-1, 0, 1]:
+				if not piece.any(func(item: Array) -> bool: return item[0] == lane) and rng.randf() < heat:
+					piece.append([lane, FILLERS[rng.randi() % FILLERS.size()], 0.0])
+		return
+	var space := maxf(FILL_SPACE, gap_at(heat, amount))
+	for lane in open:
+		var at := 14.0
+		while at < ends:
+			var free := true
+			for item: Array in piece:
+				var room := space
+				if item.size() > 3 and item[3] > 0.0:
+					continue # On a roof.
+				if TrackFeature.ROOFS.has(item[1]):
+					room += TrackFeature.HALF_LENGTHS[item[1]]
+				if item[0] == lane and absf(_along(item) - at) < room:
+					free = false
+					break
+			if free and rng.randf() < minf(0.35 + heat * 1.6, 1.0) * minf(amount, 1.0):
+				piece.append([lane, FILLERS[rng.randi() % FILLERS.size()], at])
+				at += space
+			else:
+				at += 3.0
 
 
 static func _along(item: Array) -> float:

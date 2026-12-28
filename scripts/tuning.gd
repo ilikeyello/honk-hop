@@ -2,13 +2,14 @@ class_name Tuning
 ## Every number and switch you can change from the Debug screen, in one place.
 ## Add a line to SLIDERS or SWITCHES and it shows up in the Debug screen by itself.
 
-const FILE := "user://debug_settings_v4.cfg"
+const FILE := "user://debug_settings_v5.cfg"
+const OLD_FILE := "user://debug_settings_v4.cfg"
 
 ## key: [label, default, smallest, biggest, step]
 const SLIDERS := {
 	"racers": ["Racers (1 to 6) *", 6, 1, 6, 1],
 	"game_speed": ["Game speed", 1.0, 0.2, 2.0, 0.05],
-	"race_length": ["Race length (m) *", 1500, 400, 3000, 100],
+	"race_length": ["Race length (m) *", 4500, 500, 10000, 250],
 	"kart_speed": ["Kart speed", 22.0, 10.0, 45.0, 1.0],
 	"boost_speed": ["Boost speed", 32.0, 20.0, 60.0, 1.0],
 	"jump_power": ["Jump power", 9.6, 5.0, 18.0, 0.2],
@@ -17,7 +18,7 @@ const SLIDERS := {
 	"speed_up": ["Extra speed by the end", 0.05, 0.0, 0.6, 0.05],
 	"rubber_band": ["Rubber band", 0.4, 0.0, 1.0, 0.05],
 	"bot_skill": ["Bot skill", 0.5, 0.0, 1.0, 0.05],
-	"obstacles": ["Obstacle amount *", 1.0, 0.0, 1.0, 0.1],
+	"obstacles": ["Obstacle amount *", 1.0, 0.0, 2.0, 0.1],
 	"traffic_speed": ["Traffic speed", 8.0, 2.0, 16.0, 0.5],
 	"dodge_window": ["Time to dodge an attack", 0.4, 0.15, 1.0, 0.05],
 	"camera_height": ["Camera height", 5.4, 2.0, 12.0, 0.2],
@@ -77,9 +78,12 @@ static func save() -> void:
 static func load_saved() -> void:
 	reset()
 	var file := ConfigFile.new()
-	if file.load(FILE) != OK:
+	var from_old := file.load(FILE) != OK
+	if from_old and file.load(OLD_FILE) != OK:
 		return
 	for key: String in _values:
+		if from_old and key in ["race_length", "obstacles"]:
+			continue # These two mean something new now.
 		_values[key] = file.get_value("debug", key, _values[key])
 
 

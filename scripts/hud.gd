@@ -23,8 +23,8 @@ var _card_cup: Glyph
 var _card_place: Label
 var _card_time: Label
 var _card_coins: Label
-var _card_racers: GridContainer
-var _looks: Array[Dictionary] = []
+var _bar: Control
+var _over := false
 var _item_box: PanelContainer
 var _item_icon: TextureRect
 var _shown_item := -1
@@ -74,9 +74,9 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_safe_area)
 
 
-## `looks` = how every racer looks, for the pictures on the finish card.
-func reset(looks: Array[Dictionary]) -> void:
-	_looks = looks
+func reset() -> void:
+	_over = false
+	_bar.visible = true
 	_card.visible = false
 	lock_on.clear()
 	warning.clear()
@@ -132,7 +132,7 @@ func _show_item(item: int) -> void:
 		if item >= 0:
 			_item_icon.texture = load("res://art/icons/%s.png" % Items.MODELS[item])
 			_bounce(_item_box, 1.5)
-	_item_box.visible = item >= 0 and not _card.visible
+	_item_box.visible = item >= 0 and not _over
 	# Two quick beats, over and over: "tap me twice".
 	var beat := fmod(Time.get_ticks_msec() * 0.001, 1.3)
 	var press := maxf(_beat(beat), _beat(beat - 0.2))
@@ -144,6 +144,18 @@ func _beat(t: float) -> float:
 	return sin(t / 0.16 * PI) if t > 0.0 and t < 0.16 else 0.0
 
 
+## You crossed the line: clear the screen for the show.
+func end_race() -> void:
+	_over = true
+	lock_on.clear()
+	warning.clear()
+	paint.clear()
+	_item_box.visible = false
+	_progress.visible = false
+	_bar.visible = false
+
+
+## The card under the podium.
 func show_finish(place: int, seconds: float, coins: int) -> void:
 	var medal: Color = [Palette.YELLOW, Color("d5dbe6"), Color("e0935a")][place - 1] if place <= 3 else Palette.PURPLE.lightened(0.35)
 	_card_cup.color = medal
@@ -152,34 +164,9 @@ func show_finish(place: int, seconds: float, coins: int) -> void:
 	_card_time.text = "%.1f" % seconds
 	_card_coins.text = "+%d" % coins
 	_card.visible = true
-	lock_on.clear()
-	warning.clear()
-	paint.clear()
-	_item_box.visible = false
-	_progress.visible = false
+	end_race()
+	_lines.strength = 0.0
 	_bounce(_card, 0.4)
-
-
-## Everybody's face in finishing order. Who's still racing is see-through.
-func update_results(order: Array[RacerState]) -> void:
-	if not _card.visible:
-		return
-	while _card_racers.get_child_count() < order.size():
-		_card_racers.add_child(_face())
-	for i in _card_racers.get_child_count():
-		var face: PanelContainer = _card_racers.get_child(i)
-		face.visible = i < order.size()
-		if not face.visible or face.get_meta("shows", []) == [order[i].id, order[i].finish_time >= 0.0]:
-			continue
-		face.set_meta("shows", [order[i].id, order[i].finish_time >= 0.0])
-		var look := _looks[order[i].id]
-		var box := UiTheme.blob(look.Paint, 16, 6)
-		if order[i].id == 0: # That's you.
-			box.border_color = Palette.WHITE
-		face.add_theme_stylebox_override("panel", box)
-		face.get_node("Row/Place").text = str(i + 1)
-		face.get_node("Row/Driver").texture = load("res://art/icons/%s.png" % look.driver)
-		face.modulate.a = 1.0 if order[i].finish_time >= 0.0 else 0.45
 
 
 # --- Building ---------------------------------------------------------------------
@@ -189,6 +176,7 @@ func _build_top_bar() -> void:
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 18)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(bar)
+	_bar = bar
 	_place = _sticker(bar, Palette.PINK, 40)
 	_place.text = "6/6"
 	var gap := Control.new()
@@ -256,14 +244,14 @@ func _build_item_box() -> void:
 
 func _build_card() -> void:
 	_card = PanelContainer.new()
-	# Sits low, so your kart can show off above it.
+	# Sits low, so the podium shows above it.
 	_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_card.offset_top = -40
-	_card.offset_bottom = -40
+	_card.offset_top = -30
+	_card.offset_bottom = -30
 	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_card.custom_minimum_size = Vector2(420, 0)
-	_card.add_theme_stylebox_override("panel", UiTheme.blob(Palette.PURPLE, 30, 26))
+	_card.add_theme_stylebox_override("panel", UiTheme.blob(Palette.PURPLE, 30, 20))
 	_card.visible = false
 	_root.add_child(_card)
 	var box := VBoxContainer.new()
@@ -273,14 +261,14 @@ func _build_card() -> void:
 	top.alignment = BoxContainer.ALIGNMENT_CENTER
 	top.add_theme_constant_override("separation", 26)
 	box.add_child(top)
-	_card_cup = Glyph.make(Glyph.Kind.CUP, 150)
+	_card_cup = Glyph.make(Glyph.Kind.CUP, 130)
 	top.add_child(_card_cup)
 	_card_place = Label.new()
 	_card_place.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_card_place.offset_bottom = -52
+	_card_place.offset_bottom = -45
 	_card_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_card_place.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_card_place.add_theme_font_size_override("font_size", 60)
+	_card_place.add_theme_font_size_override("font_size", 54)
 	_card_cup.add_child(_card_place)
 	var facts := GridContainer.new()
 	facts.columns = 2
@@ -293,11 +281,6 @@ func _build_card() -> void:
 	facts.add_child(_picture("coin", 48))
 	_card_coins = Label.new()
 	facts.add_child(_card_coins)
-	_card_racers = GridContainer.new()
-	_card_racers.columns = 3
-	_card_racers.add_theme_constant_override("h_separation", 8)
-	_card_racers.add_theme_constant_override("v_separation", 8)
-	box.add_child(_card_racers)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
 	box.add_child(buttons)
@@ -329,24 +312,6 @@ func _picture(icon: String, big: float) -> TextureRect:
 	t.custom_minimum_size = Vector2(big, big)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return t
-
-
-func _face() -> PanelContainer:
-	var face := PanelContainer.new()
-	face.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var row := HBoxContainer.new()
-	row.name = "Row"
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	face.add_child(row)
-	var number := Label.new()
-	number.name = "Place"
-	row.add_child(number)
-	var driver := _picture("coin", 62)
-	driver.name = "Driver"
-	row.add_child(driver)
-	return face
 
 
 ## Springy scale from `from` back to normal.

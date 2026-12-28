@@ -1,6 +1,6 @@
 class_name Menu
 extends CanvasLayer
-## Start page and shop. A bot race runs behind it.
+## Start page and shop. stage.gd draws your driver and car behind it.
 
 signal play_pressed
 signal debug_pressed

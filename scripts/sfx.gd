@@ -24,6 +24,7 @@ const SOUNDS := {
 	&"tick": preload("res://audio/tick.wav"),
 	&"lock": preload("res://audio/lock.wav"),
 	&"wind": preload("res://audio/wind.wav"),
+	&"womp": preload("res://audio/womp.wav"),
 	&"smash": preload("res://audio/smash.wav"),
 }
 

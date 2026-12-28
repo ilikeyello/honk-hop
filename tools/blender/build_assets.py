@@ -688,6 +688,78 @@ def ramp():
     p.soft = 1
     return [p]
 
+# ------------------------------------------------ Standing drivers, podium ---
+# For the start page and the podium. Separate arms and legs, so the game can pose
+# them, plus a Happy and a Sad face (it shows one of the two).
+# [suit, trim, hands, shoes, mouth (y, z), eyebrows (y, z), face colour]
+STANDING = {
+    "rookie": ("Suit", "SuitTrim", "Skin", "Dark", (.325, .14), (.305, .545), "Eye"),
+    "chef": ("White", "Red", "SkinTan", "Dark", (.345, .05), (.33, .56), "Eye"),
+    "viking": ("WoodDark", "Gold", "Skin", "Dark", (.415, .1), (.32, .54), "Eye"),
+    "froggy": ("Frog", "FrogLight", "SkinDeep", "Green", (.345, .19), (.345, .54), "Eye"),
+    "robo": ("Metal", "Glow", "Mint", "Dark", (.365, .285), (.355, .555), "Glow"),
+    "astro": ("White", "Orange", "White", "Metal", (.33, .2), (.33, .56), "Eye"),
+}
+
+
+def standing(who):
+    suit, trim, hands, shoes, mouth, brows, ink = STANDING[who]
+    up = .94                                                    # Where the head sits.
+    h = DRIVERS["driver_" + who]()[-1]
+    h.origin = Vector((0, 0, up))
+    b = Part("Torso", (0, 0, .4))
+    b.box((0, 0, .27), (.56, .42, .56), suit, .09, (.8, .82)).box((0, .19, .28), (.12, .06, .46), trim, 0)
+    b.box((0, 0, .06), (.58, .44, .1), "Dark" if trim != "Glow" else "Glow", .02)
+    if who == "chef":
+        b.box((0, .06, .52), (.46, .34, .12), "Red", .04)
+    if who == "astro":
+        b.box((0, -.26, .28), (.44, .2, .5), "Metal", .06)
+    parts = [b, h]
+    for s, side in ((-1, "L"), (1, "R")):
+        parts.append(Part("Leg" + side, (s * .15, 0, .42)).box((0, 0, -.17), (.22, .25, .4), suit, .05).box((0, .05, -.355), (.24, .38, .13), shoes, .04))
+        parts.append(Part("Arm" + side, (s * .27, 0, .86)).box((0, 0, -.16), (.18, .21, .42), suit, .05).box((0, 0, -.42), (.18, .2, .18), hands, .05))
+    y, z = mouth
+    grin = [(-.13, .035), (.13, .035), (.11, -.025), (.06, -.075), (0, -.09), (-.06, -.075), (-.11, -.025)]
+    happy = poly(Part("Happy", (0, 0, up)), (0, y, z), grin, .05, ink)
+    if ink == "Eye":
+        poly(happy, (0, y + .012, z), [(-.06, -.045), (.06, -.045), (.045, -.068), (0, -.08), (-.045, -.068)], .05, "Red")
+    sad = Part("Sad", (0, 0, up))
+    for i in range(5):
+        a = math.radians(30 + i * 30)
+        sad.box((math.cos(a) * .115, y, z - .09 + math.sin(a) * .085), (.075, .05, .035), ink, 0, rot=(("Y", 90 - math.degrees(a)),))
+    for s in (-1, 1):
+        sad.box((s * .17, brows[0], brows[1]), (.19, .05, .045), ink, 0, rot=(("Y", s * 24),))
+    return parts + [happy, sad]
+
+
+def digit(p, n, at, h, color):
+    """Blocky number, made to be read from the front (+Y)."""
+    x, y, z = at
+    w, t = h * .56, h * .2
+    bars = {1: "rs", 2: "atmlb", 3: "atmsb"}[n]
+    spots = {"a": (0, h / 2 - t / 2, w, t), "m": (0, 0, w, t), "b": (0, -h / 2 + t / 2, w, t), "t": (-w / 2 + t / 2, h / 4, t, h / 2),
+             "s": (-w / 2 + t / 2, -h / 4, t, h / 2), "l": (w / 2 - t / 2, -h / 4, t, h / 2), "r": (-w / 2 + t / 2, h / 4, t, h / 2)}
+    for k in bars:
+        dx, dz, sx, sz = spots[k]
+        if n == 1:
+            dx = 0
+        p.box((x + dx, y, z + dz), (sx, .08, sz), color, 0)
+    if n == 1:
+        p.box((x + t * .8, y, z + h * .34), (t * 1.1, .08, t * .8), color, 0)
+    return p
+
+
+def podium():
+    """1st in the middle, 2nd on the viewer's left, 3rd on the right."""
+    p = Part("Podium")
+    for n, x, h, metal in ((1, 0, 1.2, "Gold"), (2, 1.32, .82, "Rim"), (3, -1.32, .52, "GoldDark")):
+        p.box((x, 0, h / 2), (1.3, 1.3, h), "White", .04)
+        p.box((x, 0, h + .02), (1.34, 1.34, .1), metal, .03)
+        p.box((x, .66, h / 2 - .02), (.98, .05, min(.78, h - .16)), metal, .02)
+        digit(p, n, (x, .7, h / 2 - .02), min(.56, h - .24), "Dark")
+    return [p]
+
+
 # ------------------------------------------------------------------ City ---
 
 def windows(p, w, rows, z0, dz, n, y=-.02, size=(.95, 1.15), lit=()):
@@ -791,11 +863,13 @@ def bench():
 
 CARS = dict(car_formula=car_formula, car_hotrod=car_hotrod)
 DRIVERS = dict(driver_rookie=driver_rookie, driver_chef=driver_chef, driver_viking=driver_viking, driver_froggy=driver_froggy, driver_robo=driver_robo, driver_astro=driver_astro)
+STAND = {"stand_" + who: (lambda who=who: standing(who)) for who in STANDING}
+STAND["podium"] = podium
 GOODIES = dict(coin=coin, item_box=item_box, turbo=turbo, rocket=rocket, shield=shield, glove=glove, spill=spill, puddle=puddle, horn=horn, spring=spring, magnet=magnet, paint=paint, drone=drone, hook=hook)
 ROAD = dict(cones=cones, barricade=barricade, barrel=barrel, boom=boom, boxes=boxes, oil=oil, pipe=pipe, sign=sign, closed=closed, dumpster=dumpster, bollards=bollards, ramp=ramp)
 TRAFFIC = dict(car_sedan=car_sedan, car_taxi=car_taxi, car_pickup=car_pickup, car_van=car_van, bus=bus)
 CITY = dict(bld_shop=bld_shop, bld_brownstone=bld_brownstone, bld_office=bld_office, bld_garage=bld_garage, tree=tree, street_lamp=street_lamp, traffic_light=traffic_light, hydrant=hydrant, bench=bench)
-ASSETS = {**CARS, **DRIVERS, **GOODIES, **ROAD, **TRAFFIC, **CITY}
+ASSETS = {**CARS, **DRIVERS, **STAND, **GOODIES, **ROAD, **TRAFFIC, **CITY}
 ICON_NAMES = ("turbo", "rocket", "shield", "glove", "spill", "horn", "spring", "magnet", "paint", "drone", "hook", "coin")
 
 
@@ -839,7 +913,7 @@ def export(scene, made, folder):
 def spread(made):
     """Lay the models out so the .blend is nice to look at."""
     y = 0
-    for group, gap in ((CARS, 4), (DRIVERS, 3), (GOODIES, 3), (ROAD, 5), (TRAFFIC, 5), (CITY, 14)):
+    for group, gap in ((CARS, 4), (DRIVERS, 3), (STAND, 3), (GOODIES, 3), (ROAD, 5), (TRAFFIC, 5), (CITY, 14)):
         y -= {4: 0, 3: 6, 5: 14, 14: 26}[gap]
         for i, name in enumerate(group):
             for o in made[name][1]:

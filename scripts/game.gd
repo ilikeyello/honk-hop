@@ -1,15 +1,17 @@
 class_name Game
 extends Node3D
-## Runs the start page and the race: ticks the simulation, then shows what
-## happened with karts, camera, sounds and HUD.
+## Runs the start page, the race and the podium: ticks the simulation, then
+## shows what happened with karts, camera, sounds and HUD.
 
 const NAMES: Array[String] = ["You", "Noodle", "Sir Honks", "Big Beans", "Pickles", "Waffles"]
 const MAX_RACERS := 6
 const KART := preload("res://scenes/kart.tscn")
+const PODIUM_AFTER := 2.4 ## Seconds between crossing the line and the podium.
 
 var sim := RaceSim.new()
 
 var in_menu := true
+var on_podium := false
 
 var _karts: Array[Kart] = []
 var _bots: Array[BotBrain] = []
@@ -28,7 +30,9 @@ var _clock := 0.0
 var _coins: Coins
 var _colors: Array[Color] = []
 var _looks: Array[Dictionary] = []
-var _after_menu_race := 0.0
+var _stage: Stage
+var _iris: Iris
+var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
 
@@ -53,12 +57,17 @@ func _ready() -> void:
 	var input := PlayerInput.new()
 	add_child(input)
 	input.commanded.connect(_on_player_command)
-	_hud.play_again.connect(start_race)
-	_hud.menu_pressed.connect(open_menu)
+	_stage = Stage.new()
+	_stage.position = Vector3(0, 0, 2500)
+	add_child(_stage)
+	_iris = Iris.new()
+	add_child(_iris)
+	_hud.play_again.connect(func() -> void: _iris.wipe(start_race))
+	_hud.menu_pressed.connect(func() -> void: _iris.wipe(open_menu))
 	_hud.pause_pressed.connect(func() -> void: _debug.open(true))
 	_menu = Menu.new()
 	add_child(_menu)
-	_menu.play_pressed.connect(start_race)
+	_menu.play_pressed.connect(func() -> void: _iris.wipe(start_race))
 	_menu.debug_pressed.connect(func() -> void: _debug.open(false))
 	_menu.look_changed.connect(_wear_my_look)
 	_debug = DebugPanel.new()
@@ -78,21 +87,55 @@ func _ready() -> void:
 	open_menu()
 
 
-## Start page, with bots racing behind it.
+## Start page: your driver next to the car.
 func open_menu() -> void:
 	in_menu = true
-	_new_race()
-	sim.countdown = 0.0
-	_after_menu_race = 0.0
+	on_podium = false
+	_track.build(Tuning.num("race_length")) # Ready before you press Play.
+	_menu.visible = true
+	_menu.refresh()
+	_hud.visible = false
+	_show_road(false)
+	_stage.show_home(SaveData.my_look())
 
 
 func start_race() -> void:
 	in_menu = false
+	on_podium = false
+	_menu.visible = false
+	_hud.visible = true
+	_stage.visible = false
+	_show_road(true)
 	_new_race()
+
+
+## Everyone in finishing order. Who's still driving is placed by distance.
+func show_podium() -> void:
+	on_podium = true
+	var looks: Array[Dictionary] = []
+	var mine := 0
+	for r in sim.ranking():
+		if r.id == 0:
+			mine = looks.size()
+		looks.append(_looks[r.id])
+	_show_road(false)
+	_stage.show_podium(looks, mine)
+	_hud.show_finish(mine + 1, sim.racers[0].finish_time, _coins.picked)
+	_sfx.play(&"fanfare" if mine < 3 else &"womp")
+	_party_in = 0.0
+
+
+func _show_road(on: bool) -> void:
+	_track.visible = on
+	_coins.visible = on
+	_trail.visible = on
+	$Karts.visible = on
 
 
 func _wear_my_look() -> void:
 	_wear(0, SaveData.my_look())
+	if in_menu:
+		_stage.show_home(SaveData.my_look())
 
 
 func _wear(id: int, look: Dictionary) -> void:
@@ -103,15 +146,10 @@ func _wear(id: int, look: Dictionary) -> void:
 
 func _new_race() -> void:
 	_track.build(Tuning.num("race_length"))
-	_menu.visible = in_menu
-	_menu.refresh()
-	_hud.visible = not in_menu
-	_sfx.muted = in_menu
 	var s := 7 if Tuning.on("same_track") else randi()
 	var course := CourseLayout.make(_track.length, s)
 	_track.show_course(course)
 	_coins.place(_track, course)
-	_coins.visible = not in_menu
 	var count := clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
 	sim.setup(NAMES.slice(0, count), course, _track.length, s)
 	for model: Node3D in _flying.values():
@@ -136,7 +174,7 @@ func _new_race() -> void:
 			_karts[i].reset(sim.racers[i])
 	_count_shown = 4
 	_since_finish = 0.0
-	_hud.reset(_looks)
+	_hud.reset()
 
 
 ## Debug: puts everyone 150 m before the end, in the same order.
@@ -157,21 +195,16 @@ func _attack_me() -> void:
 
 
 func _physics_process(dt: float) -> void:
-	Engine.time_scale = 1.0 if in_menu else Tuning.num("game_speed")
-	if sim.running or not in_menu:
-		for bot in _bots:
-			bot.think(sim, dt)
-		if in_menu or Tuning.on("autopilot"):
-			_autopilot.think(sim, dt)
+	Engine.time_scale = 1.0 if in_menu or on_podium else Tuning.num("game_speed")
+	if in_menu or on_podium:
+		return
+	for bot in _bots:
+		bot.think(sim, dt)
+	if Tuning.on("autopilot"):
+		_autopilot.think(sim, dt)
 	var was_running := sim.running
 	sim.step(dt)
-	if in_menu:
-		if sim.finished_count == sim.racers.size():
-			_after_menu_race += dt
-			if _after_menu_race > 2.0:
-				open_menu()
-	else:
-		_show_countdown(was_running)
+	_show_countdown(was_running)
 
 
 func _show_countdown(was_running: bool) -> void:
@@ -194,6 +227,17 @@ func _show_countdown(was_running: bool) -> void:
 
 
 func _process(dt: float) -> void:
+	_clock += dt
+	if in_menu:
+		_stage.film_home(_camera, _menu.in_shop(), _clock, dt)
+		return
+	if on_podium:
+		_stage.film_podium(_camera, dt)
+		_party_in -= dt
+		if _party_in < 0.0:
+			_party_in = randf_range(0.7, 1.3)
+			_fx.confetti(_stage.party_spot())
+		return
 	var t := Engine.get_physics_interpolation_fraction()
 	for i in sim.racers.size():
 		var r := sim.racers[i]
@@ -204,17 +248,12 @@ func _process(dt: float) -> void:
 	_track.animate(sim.time)
 
 	_draw_attacks(t)
-	_clock += dt
 
 	var me := sim.racers[0]
-	if in_menu:
-		for i in range(1, sim.racers.size()): # Nobody blocks the view of your car.
-			var ahead := sim.racers[i].track_distance - me.track_distance
-			_karts[i].visible = ahead < -1.0 or ahead > 9.0
-		_camera.show_off(_track, lerpf(me.prev_distance, me.track_distance, t), _karts[0].lane_visual, me.height, 1.0 if _menu.in_shop() else 0.0, _clock)
-		return
 	if me.finish_time >= 0.0:
 		_since_finish += dt
+		if _since_finish > PODIUM_AFTER:
+			_iris.wipe(show_podium)
 	var intro := 1.0 if sim.running else 1.0 - clampf((sim.countdown - 0.3) / (RaceSim.COUNT_STEP * 3.0), 0.0, 1.0)
 	_camera.follow(_track, lerpf(me.prev_distance, me.track_distance, t), _karts[0].lane_visual,
 			lerpf(me.prev_height, me.height, t), me.boost_time > 0.0 or me.rocket_time > 0.0, intro, _since_finish, dt)
@@ -226,7 +265,6 @@ func _process(dt: float) -> void:
 	for r in sim.racers:
 		spots.append(sim.progress(r))
 	_hud.update_race(me, spots, _colors, _coins.picked)
-	_hud.update_results(sim.ranking())
 	_hud.show_stats(_stats_text(me) if Tuning.on("show_stats") else "")
 
 
@@ -366,8 +404,6 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 	var at := kart.global_position + Vector3.UP * 0.6
 	var loud := _loudness(id)
 	var mine := id == 0
-	if in_menu and event == &"finish":
-		return
 	match event:
 		&"lane":
 			_sfx.play(&"whoosh", loud)
@@ -522,8 +558,9 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 		&"finish":
 			_fx.confetti(_karts[id].global_position + Vector3.UP * 2.0)
 			if mine:
-				_sfx.play(&"fanfare")
-				_hud.show_finish(sim.racers[0].place, sim.racers[0].finish_time, _coins.picked)
+				_sfx.play(&"perfect")
+				_sfx.play(&"honk")
+				_hud.end_race()
 				SaveData.save()
 
 

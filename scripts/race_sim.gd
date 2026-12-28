@@ -38,6 +38,7 @@ const DRAFT_FAR := 10.0
 const DRAFT_FILL_TIME := 1.0
 
 # Rubber band: only helps whoever is behind. A good leader is never slowed down.
+const RUBBER_FAR := 2.0      ## Extra pull for whoever is way behind.
 const RUBBER_MAX := 0.18     ## Extra speed at rubber band = 1.0.
 const RUBBER_GAP := 45.0     ## Metres behind the leader for the full effect.
 
@@ -394,7 +395,10 @@ func _update_rubber_band() -> void:
 	for r in racers:
 		leader = maxf(leader, r.track_distance)
 	for r in racers:
-		var behind := clampf((leader - r.track_distance - 6.0) / RUBBER_GAP, 0.0, 1.0)
+		var gap := (leader - r.track_distance - 6.0) / RUBBER_GAP
+		# A gentle pull first. It keeps growing if somebody gets really far away,
+		# so long races stay close too.
+		var behind := clampf(gap, 0.0, 1.0) + RUBBER_FAR * clampf((gap - 1.0) * 0.5, 0.0, 1.0)
 		r.rubber = behind * RUBBER_MAX * Tuning.num("rubber_band")
 
 

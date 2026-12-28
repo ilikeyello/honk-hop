@@ -10,7 +10,6 @@ var _h := 0.0
 var _stretch := 0.0
 var _shake := 0.0
 var _punch := 0.0
-var _drop := 0.0
 
 
 func _ready() -> void:
@@ -65,13 +64,7 @@ func follow(track: Track, distance: float, lane: float, height: float, boosting:
 	fov = Tuning.num("camera_fov") + _stretch * 6.0 + _punch
 
 
-## Slow beauty shot of one kart from the front, used behind the start page.
-## `drop` aims lower, which moves the kart up the screen (for the shop).
-func show_off(track: Track, distance: float, lane: float, height: float, drop: float, clock: float) -> void:
-	_drop = lerpf(_drop, drop, 0.08)
-	var kart := track.sample(distance, lane * Track.LANE_WIDTH, height)
-	var angle := sin(clock * 0.4) * 0.55 + 0.25
-	var reach := 5.4 + _drop * 3.0
-	var eye := kart * Vector3(sin(angle) * reach - lane * 1.5, 2.3 + _drop * 1.2, -cos(angle) * reach)
-	look_at_from_position(eye, kart * Vector3(0, 0.75 - _drop * 3.4, 0), Vector3.UP)
-	fov = 46.0
+## Simple shot for the start page and the podium.
+func film(eye: Vector3, target: Vector3, angle: float) -> void:
+	look_at_from_position(eye, target, Vector3.UP)
+	fov = angle
