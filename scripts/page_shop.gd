@@ -57,7 +57,7 @@ func refresh() -> void:
 	_words.text = "FREE x%d" % SaveData.boxes if free else "OPEN"
 	_coin.visible = not free
 	_coin.get_child(1).text = UiKit.commas(Toolboxes.ALL[box].price)
-	if not free and Toolboxes.left_to_find().is_empty():
+	if not free and Toolboxes.have_all():
 		_words.text = "You have it all!"
 		_coin.visible = false
 	UiTheme.tint(_open, UiKit.GREEN if Toolboxes.can_open(box) else Palette.BLENDER["Metal"], 12, 6.0)
@@ -161,7 +161,7 @@ func show_info(i: int) -> void:
 		what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(what)
 		row.add_child(UiKit.text(String.num(entry[1], 1).trim_suffix(".0") + "%", 24, Palette.YELLOW))
-	ask.call(top, "", "One of these is inside. You never get the same item twice.", [["OK", UiKit.GREEN, Callable()]])
+	ask.call(top, "", "Already have the item? You get coins instead: %s to %s." % [UiKit.commas(Toolboxes.AGAIN[Toolboxes.chances(i)[0][0]]), UiKit.commas(Toolboxes.AGAIN[3])], [["OK", UiKit.GREEN, Callable()]])
 
 
 func _show_reveal(found: Dictionary) -> void:
@@ -180,19 +180,30 @@ func _show_reveal(found: Dictionary) -> void:
 		row.add_child(UiKit.picture(["coin", "coins", "bag"][found.size], 74))
 		row.add_child(UiKit.text("+%s coins!" % UiKit.commas(found.coins), 38, Palette.YELLOW))
 	else:
-		var kind := UiKit.text("Style for %s" % Catalog.find(found.driver).name if found.kind == "style" else Catalog.KIND_NAMES[found.kind], 24)
+		var again: int = found.get("again", 0) # Coins, because you already had it.
+		var kind := UiKit.text("You already have this one!" if again > 0 else "Style for %s" % Catalog.find(found.driver).name if found.kind == "style" else Catalog.KIND_NAMES[found.kind], 24)
 		kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_reveal.add_child(kind)
 		var panel := PanelContainer.new()
 		panel.add_theme_stylebox_override("panel", UiTheme.blob((Catalog.RARITY_COLORS[found.rarity] as Color).darkened(0.35), 24, 16))
 		_reveal.add_child(panel)
 		Menu.fill_info(panel, found)
-		var use := UiKit.button("Use it now", 30, Palette.TEAL, func() -> void:
-			SaveData.use(found)
-			sound.emit(&"pickup", 1.0)
-			wear.emit(found))
-		use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		buttons.add_child(use)
+		if again > 0:
+			var card := UiKit.card(Palette.PURPLE, 10)
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			buttons.add_child(card)
+			var row := UiKit.row(10)
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
+			card.add_child(row)
+			row.add_child(UiKit.picture("coins", 50))
+			row.add_child(UiKit.text("+%s coins" % UiKit.commas(again), 30, Palette.YELLOW))
+		else:
+			var use := UiKit.button("Use it now", 30, Palette.TEAL, func() -> void:
+				SaveData.use(found)
+				sound.emit(&"pickup", 1.0)
+				wear.emit(found))
+			use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			buttons.add_child(use)
 	var fine := UiKit.button("OK", 30, Palette.PURPLE, func() -> void:
 		sound.emit(&"tick", 1.0)
 		close_reveal()

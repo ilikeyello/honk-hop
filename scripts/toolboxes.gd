@@ -17,28 +17,30 @@ const ALL: Array[Dictionary] = [
 ]
 
 
-## Everything you can still find. Styles only show up for drivers you have.
-static func left_to_find(rarity := -1) -> Array:
+## Coins you get when you already have the item: Common, Rare, Epic, Legendary.
+const AGAIN: Array[int] = [30, 100, 400, 1500]
+
+
+## Everything a toolbox can hold: no starter gear, and styles only for drivers you have.
+static func pool(rarity: int) -> Array:
 	return Catalog.all_ids().map(func(id: String) -> Dictionary: return Catalog.find(id)).filter(func(item: Dictionary) -> bool:
-		return not SaveData.owned.has(item.id) and (item.kind != "style" or SaveData.owned.has(item.driver)) \
-				and (rarity < 0 or item.rarity == rarity))
+		return item.rarity == rarity and item.id not in Catalog.START.values() and (item.kind != "style" or SaveData.owned.has(item.driver)))
 
 
-## The real chances right now: [[what, percent], ...]. `what` is a rarity (0 to 3)
-## or { "coins": how many, "size": 0 to 2 }. The info pop-up shows exactly this.
-## No doubles: once you have everything of one rarity, its chance goes to the
-## smallest coin prize. It never makes something rarer easier to get.
+static func have_all() -> bool:
+	return SaveData.owned.size() >= Catalog.all_ids().size()
+
+
+## The chances: [[what, percent], ...]. `what` is a rarity (0 to 3) or
+## { "coins": how many, "size": 0 to 2 }. The info pop-up shows exactly this.
 static func chances(box: int) -> Array:
 	var info := ALL[box]
 	var out := []
-	var spare := 0.0
 	for rarity in 4:
-		if left_to_find(rarity).is_empty():
-			spare += info.odds[rarity]
-		elif info.odds[rarity] > 0.0:
+		if info.odds[rarity] > 0.0:
 			out.append([rarity, info.odds[rarity]])
 	for i in info.coins.size():
-		out.append([{ "coins": info.coins[i][0], "size": i }, info.coins[i][1] + (spare if i == 0 else 0.0)])
+		out.append([{ "coins": info.coins[i][0], "size": i }, info.coins[i][1]])
 	return out
 
 
@@ -48,11 +50,12 @@ static func is_free(box: int) -> bool:
 
 
 static func can_open(box: int) -> bool:
-	return is_free(box) or (SaveData.can_pay(ALL[box].price) and not left_to_find().is_empty())
+	return is_free(box) or (SaveData.can_pay(ALL[box].price) and not have_all())
 
 
 ## Pays for it and returns what was inside: an item from the Catalog, or
 ## { "coins": 120, "size": 1 }. {} if you can't open it.
+## An item you already had also has `again`: the coins you got instead.
 static func open(box: int) -> Dictionary:
 	if not can_open(box):
 		return {}
@@ -73,7 +76,12 @@ static func open(box: int) -> Dictionary:
 		found = what
 		SaveData.coins += found.coins
 	else:
-		found = left_to_find(what).pick_random()
-		SaveData.owned.append(found.id)
+		found = pool(what).pick_random()
+		if SaveData.owned.has(found.id):
+			found = found.duplicate()
+			found.again = AGAIN[what]
+			SaveData.coins += found.again
+		else:
+			SaveData.owned.append(found.id)
 	SaveData.save()
 	return found
