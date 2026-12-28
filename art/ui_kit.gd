@@ -1,0 +1,201 @@
+class_name UiKit
+## Little builders shared by all menu pages.
+
+const GREEN := Color("4cc23a")
+const SKY := Color("48b4f5")
+const NAVY := Color("2557c7")
+
+
+static func text(words: String, font_size: int, color := Palette.WHITE, long := false) -> Label:
+	var l := Label.new()
+	l.text = words
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_constant_override("outline_size", clampi(roundi(font_size * 0.34), 7, 22))
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if font_size <= 22: # Small words use the slimmer font.
+		l.add_theme_font_override("font", UiTheme.small_font())
+	if long:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+static func button(words: String, font_size: int, color: Color, action: Callable, rim := 0.0) -> Button:
+	var b := Button.new()
+	b.text = words
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_constant_override("outline_size", clampi(roundi(font_size * 0.34), 7, 22))
+	UiTheme.tint(b, color, 10, rim)
+	if action.is_valid():
+		b.pressed.connect(action)
+	return b
+
+
+static func picture(icon: String, big := 0.0) -> TextureRect:
+	var t := TextureRect.new()
+	var path := "res://art/icons/%s.png" % icon
+	if ResourceLoader.exists(path):
+		t.texture = load(path)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.custom_minimum_size = Vector2(big, big)
+	return t
+
+
+static func row(gap := 10) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", gap)
+	r.mouse_filter = Control.MOUSE_FILTER_PASS
+	return r
+
+
+static func column(gap := 10) -> VBoxContainer:
+	var c := VBoxContainer.new()
+	c.add_theme_constant_override("separation", gap)
+	c.mouse_filter = Control.MOUSE_FILTER_PASS
+	return c
+
+
+## A coloured card. Put one thing in it.
+static func card(color: Color, padding := 12) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.blob(color, 22, padding))
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	return p
+
+
+static func spacer() -> Control:
+	var c := Control.new()
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+## Scrolls up and down. Returns the column to fill.
+static func scroll_into(parent: Control, gap := 10) -> VBoxContainer:
+	var s := ScrollContainer.new()
+	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	s.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	parent.add_child(s)
+	var c := column(gap)
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.add_child(c)
+	return c
+
+
+## A button that is a price with a coin.
+static func price_button(coins: int, can_pay: bool, action: Callable) -> Button:
+	var b := button("", 26, GREEN if can_pay else Palette.BLENDER["Metal"], action)
+	b.custom_minimum_size = Vector2(138, 64)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var r := row(5)
+	r.alignment = BoxContainer.ALIGNMENT_CENTER
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.offset_bottom = -6
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(r)
+	r.add_child(picture("coin", 34))
+	r.add_child(text(commas(coins), 26))
+	return b
+
+
+## Buttons in a row where one is chosen. `pick` gets its number.
+static func tabs(names: Array, pick: Callable, font_size := 24) -> HBoxContainer:
+	var r := row(8)
+	for i in names.size():
+		var b := button(names[i], font_size, Palette.PURPLE, func() -> void:
+			choose_tab(r, i)
+			pick.call(i))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 58
+		r.add_child(b)
+	choose_tab(r, 0)
+	return r
+
+
+static func choose_tab(r: HBoxContainer, chosen: int) -> void:
+	for i in r.get_child_count():
+		UiTheme.tint(r.get_child(i), Palette.ORANGE if i == chosen else Palette.PURPLE, 6)
+
+
+static func commas(number: int) -> String:
+	var s := str(number)
+	for at in range(s.length() - 3, 0, -3):
+		s = s.insert(at, ",")
+	return s
+
+
+static func clear(box: Node) -> void:
+	for old in box.get_children():
+		box.remove_child(old)
+		old.queue_free()
+
+
+## Fits in a small space: 12345 -> 12.3K
+static func short(number: int) -> String:
+	return commas(number) if number < 10000 else "%.1fK" % (floorf(number / 100.0) / 10.0) if number < 1000000 else "%.1fM" % (floorf(number / 100000.0) / 10.0)
+
+
+## Head shake: "no, you can't".
+static func shake(c: Control) -> void:
+	c.pivot_offset = c.size * 0.5
+	var t := c.create_tween()
+	for turn: float in [0.05, -0.05, 0.03, 0.0]:
+		t.tween_property(c, "rotation", turn, 0.05)
+
+
+static func pop(c: Control, from := 0.6) -> void:
+	c.pivot_offset = c.size * 0.5
+	c.scale = Vector2.ONE * from
+	c.create_tween().tween_property(c, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Space for the notch (x) and the home bar (y), in screen units.
+static func safe_space(c: CanvasItem) -> Vector2:
+	if not OS.has_feature("mobile"):
+		return Vector2.ZERO
+	var screen := Vector2(DisplayServer.window_get_size())
+	var safe := DisplayServer.get_display_safe_area()
+	var units := c.get_viewport_rect().size.y / screen.y
+	return Vector2(safe.position.y, maxf(0.0, screen.y - safe.end.y)) * units
+
+
+## Slowly turning sun rays behind the full-screen pages.
+class Backdrop extends Control:
+	var _turn := 0.0
+
+	func _process(dt: float) -> void:
+		if is_visible_in_tree():
+			_turn += dt * 0.05
+			queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), SKY)
+		var c := Vector2(size.x * 0.5, size.y * 0.3)
+		for i in 14:
+			var a := _turn + TAU * i / 14.0
+			draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a) * 1400.0, c + Vector2.from_angle(a + TAU / 28.0) * 1400.0]), SKY.lightened(0.1))
+
+
+## Little blocks that show how many upgrades you have.
+class Steps extends Control:
+	var _count := 0
+	var _total := 5
+	var _color: Color
+
+	func _init(count: int, total: int, color: Color) -> void:
+		_count = count
+		_total = total
+		_color = color
+		custom_minimum_size = Vector2(total * 20 - 2, 22)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		for i in _total:
+			var box := Rect2(i * 20 + 1, 3, 16, 18)
+			draw_rect(box.grow(2.5), Palette.INK)
+			draw_rect(box, _color if i < _count else Palette.INK.lightened(0.25))

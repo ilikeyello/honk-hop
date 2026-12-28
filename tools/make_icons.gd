@@ -4,7 +4,7 @@ extends SceneTree
 
 func _initialize() -> void:
 	var photo := SubViewport.new()
-	photo.size = Vector2i(176, 176)
+	photo.size = Vector2i(224, 224)
 	photo.own_world_3d = true
 	photo.transparent_bg = true
 	photo.msaa_3d = Viewport.MSAA_8X
@@ -26,7 +26,7 @@ func _initialize() -> void:
 	photo.add_child(camera)
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for id: String in Catalog.all_ids() + ["toolbox", "coin"] + Array(Items.MODELS):
+	for id: String in Catalog.all_ids() + ["toolbox", "coin", "ui_gift", "ui_trophy", "ui_house", "ui_gear", "ui_friends", "ui_coins", "ui_bag", "ui_chest", "ui_noads"] + Array(Items.MODELS):
 		if not only.is_empty() and not only.has(id):
 			continue
 		var item := Catalog.find(id)
@@ -69,7 +69,7 @@ func _initialize() -> void:
 				thing = Node3D.new()
 				var goody := Models.make(id)
 				thing.add_child(goody)
-				goody.rotation.y = -PI * 0.5 if id == "rocket" else 0.0 if id in ["glove", "hook"] else PI
+				goody.rotation.y = -PI * 0.5 if id == "rocket" else 0.0 if id in ["glove", "hook", "ui_friends"] else PI
 				var box := AABB()
 				for mi: MeshInstance3D in goody.find_children("*", "MeshInstance3D", true, false):
 					box = goody.transform * mi.transform * mi.mesh.get_aabb() if box.size == Vector3.ZERO else box.merge(goody.transform * mi.transform * mi.mesh.get_aabb())

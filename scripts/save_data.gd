@@ -11,6 +11,13 @@ static var boxes := 0 ## Free toolboxes, one for every level.
 static var owned: Array = Catalog.START.values()
 static var using := Catalog.START.duplicate()
 static var styles := {} ## Driver id -> the style they're wearing.
+static var powers := {} ## Power-up -> how many upgrades it has. See Powers.
+static var wins := 0
+static var gift_at := 0.0 ## When the next free gift is ready (seconds since 1970).
+static var bought: Array = [] ## Things paid for with real money. See CoinStore.
+static var settings := { "sound": true, "buzz": true }
+
+const GIFT_EVERY := 3.0 * 3600.0
 
 
 static func load_saved() -> void:
@@ -22,6 +29,11 @@ static func load_saved() -> void:
 	xp = file.get_value("save", "xp", 0)
 	boxes = file.get_value("save", "boxes", 0)
 	styles = file.get_value("save", "styles", {})
+	powers.merge(file.get_value("save", "powers", {}), true)
+	wins = file.get_value("save", "wins", 0)
+	gift_at = file.get_value("save", "gift_at", 0.0)
+	bought = file.get_value("save", "bought", [])
+	settings.merge(file.get_value("save", "settings", {}), true)
 	for id: String in file.get_value("save", "owned", []):
 		if not owned.has(id) and not Catalog.find(id).is_empty():
 			owned.append(id)
@@ -34,16 +46,19 @@ static func load_saved() -> void:
 
 static func save() -> void:
 	var file := ConfigFile.new()
-	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles"]:
-		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles }[key])
+	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles", "powers", "wins", "gift_at", "bought", "settings"]:
+		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles, "powers": powers, "wins": wins, "gift_at": gift_at, "bought": bought, "settings": settings }[key])
 	file.save(FILE)
 
 
-## Debug: back to an empty garage. Coins and XP stay.
+## Debug: back to an empty garage and three power-ups. Coins and XP stay.
 static func start_over(and_save := true) -> void:
 	owned = Catalog.START.values()
 	using = Catalog.START.duplicate()
 	styles = {}
+	powers = {}
+	for kind in Powers.START:
+		powers[Items.MODELS[kind]] = 0
 	if and_save:
 		save()
 
@@ -51,7 +66,49 @@ static func start_over(and_save := true) -> void:
 ## Debug: everything in the catalog is yours.
 static func unlock_all() -> void:
 	owned = Catalog.all_ids()
+	for kind: int in Powers.all():
+		powers[Items.MODELS[kind]] = Powers.level(kind)
 	save()
+
+
+# --- Coins ------------------------------------------------------------------------
+
+static func can_pay(price: int) -> bool:
+	return coins >= price or Tuning.on("free_coins")
+
+
+static func pay(price: int) -> bool:
+	if not can_pay(price):
+		return false
+	if not Tuning.on("free_coins"):
+		coins -= price
+	return true
+
+
+## Coins from racing. Counts twice if you bought Double Coins.
+static func earn(amount: int) -> int:
+	amount *= 2 if bought.has("double_coins") else 1
+	coins += amount
+	return amount
+
+
+# --- Free gift --------------------------------------------------------------------
+
+## Seconds until the next gift. 0 = open it now!
+static func gift_wait() -> float:
+	return clampf(gift_at - Time.get_unix_time_from_system(), 0.0, GIFT_EVERY)
+
+
+## Opens it: { "coins": 80 } or { "boxes": 1 }.
+static func open_gift() -> Dictionary:
+	if gift_wait() > 0.0:
+		return {}
+	gift_at = Time.get_unix_time_from_system() + GIFT_EVERY
+	var gift := { "boxes": 1 } if randf() < 0.25 else { "coins": randi_range(5, 15) * 10 }
+	coins += gift.get("coins", 0)
+	boxes += gift.get("boxes", 0)
+	save()
+	return gift
 
 
 # --- Looks ------------------------------------------------------------------------

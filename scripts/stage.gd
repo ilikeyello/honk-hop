@@ -48,9 +48,9 @@ func show_home(look: Dictionary) -> void:
 	_wearing = look
 	if _my_car:
 		_my_car.queue_free()
-	_my_car = _park(look, _home, GARAGE + Vector3(-0.85, 0, -0.1), 0.62)
+	_my_car = _park(look, _home, GARAGE + Vector3(-0.5, 0, -0.1), 0.62)
 	_me.dress(look, Person.Mood.IDLE)
-	_me.position = GARAGE + Vector3(1.38, 0, 0.95)
+	_me.position = GARAGE + Vector3(1.05, 0, 1.25)
 	_me.rotation.y = PI + 0.12
 
 
@@ -168,9 +168,9 @@ func show_podium(looks: Array[Dictionary], mine: int) -> void:
 func film_home(camera: ChaseCamera, garage: bool, clock: float, dt: float) -> void:
 	_low = lerpf(_low, 1.0 if garage else 0.0, 1.0 - exp(-7.0 * dt))
 	var turn := sin(clock * 0.35) * 0.16
-	var middle := GARAGE + Vector3(0.05, lerpf(0.72, -1.95, _low), 0.3)
-	var away := lerpf(6.6, 9.4, _low)
-	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * away, lerpf(1.75, 2.1, _low), cos(turn) * away)), global_transform * middle, 40.0)
+	var middle := GARAGE + Vector3(0.05, lerpf(0.55, -1.95, _low), 0.3)
+	var away := lerpf(8.0, 9.4, _low)
+	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * away, lerpf(2.0, 2.1, _low), cos(turn) * away)), global_transform * middle, 40.0)
 
 
 func film_shop(camera: ChaseCamera, clock: float) -> void:
@@ -184,8 +184,8 @@ func film_podium(camera: ChaseCamera, dt: float) -> void:
 	var k := smoothstep(1.3, 2.7, _time)
 	var turn := sin(_time * 0.4) * 0.12 * k
 	var near_eye := _spotlight + Vector3(0.35, 1.25, 3.5)
-	var near_look := _spotlight + Vector3(0, 0.55, 0)
-	var far_look := Vector3(0.45, 0.15, 0)
+	var near_look := _spotlight + Vector3(0, 0.95, 0)
+	var far_look := Vector3(0.35, 1.35, 0)
 	var far_eye := far_look + Vector3(sin(turn) * 11.0, 4.0, cos(turn) * 11.0)
 	camera.film(global_transform * near_eye.lerp(far_eye, k), global_transform * near_look.lerp(far_look, k), lerpf(38.0, 40.0, k))
 

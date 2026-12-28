@@ -23,6 +23,12 @@ var squash_boost := false ## So does squashing somebody.
 var coins := false        ## Every 4th coin counts double.
 
 
+## How much longer power-ups last: { Items.Kind: times normal }.
+var longer := {}
+## Which power-ups the boxes can give. Empty = all of them.
+var pool: Array = []
+
+
 static func of(look: Dictionary) -> Perks:
 	var out := Perks.new()
 	for id: String in [look.car, look.wheels, look.driver]:

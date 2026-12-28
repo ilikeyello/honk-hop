@@ -4,12 +4,15 @@ class_name UiTheme
 static var _theme: Theme
 
 
+## For small words: slimmer, so more fits.
+static func small_font() -> Font:
+	return load("res://art/fonts/lilita_one.ttf")
+
+
 static func get_theme() -> Theme:
 	if _theme:
 		return _theme
-	var font := FontVariation.new()
-	font.base_font = ThemeDB.fallback_font
-	font.variation_embolden = 1.1
+	var font: Font = load("res://art/fonts/titan_one.ttf")
 
 	var t := Theme.new()
 	t.default_font = font
@@ -20,10 +23,10 @@ static func get_theme() -> Theme:
 
 	t.set_stylebox("panel", "PanelContainer", blob(Palette.PURPLE, 18, 14))
 
-	t.set_stylebox("normal", "Button", blob(Palette.PINK, 22, 18))
-	t.set_stylebox("hover", "Button", blob(Palette.PINK.lightened(0.12), 22, 18))
-	t.set_stylebox("pressed", "Button", blob(Palette.ORANGE, 22, 18))
-	t.set_stylebox("hover_pressed", "Button", blob(Palette.ORANGE, 22, 18))
+	t.set_stylebox("normal", "Button", CandyBox.make(Palette.PINK, 18))
+	t.set_stylebox("hover", "Button", CandyBox.make(Palette.PINK.lightened(0.12), 18))
+	t.set_stylebox("pressed", "Button", CandyBox.make(Palette.ORANGE, 18))
+	t.set_stylebox("hover_pressed", "Button", CandyBox.make(Palette.ORANGE, 18))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	t.set_font_size("font_size", "Button", 38)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
@@ -77,10 +80,10 @@ static func coin_counter() -> PanelContainer:
 
 
 ## Makes a Button one of our chunky colours.
-static func tint(button: Button, color: Color, padding := 18) -> void:
-	button.add_theme_stylebox_override("normal", blob(color, 22, padding))
-	button.add_theme_stylebox_override("hover", blob(color.lightened(0.1), 22, padding))
-	button.add_theme_stylebox_override("pressed", blob(color.darkened(0.15), 22, padding))
+static func tint(button: Button, color: Color, padding := 18, rim := 0.0) -> void:
+	button.add_theme_stylebox_override("normal", CandyBox.make(color, padding, rim))
+	button.add_theme_stylebox_override("hover", CandyBox.make(color.lightened(0.05), padding, rim))
+	button.add_theme_stylebox_override("pressed", CandyBox.make(color.darkened(0.1), padding, rim, true))
 
 
 ## Rounded sticker shape with a thick dark outline.

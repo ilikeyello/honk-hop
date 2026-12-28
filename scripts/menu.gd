@@ -1,27 +1,43 @@
 class_name Menu
 extends CanvasLayer
-## Start page, garage and toolbox shop. stage.gd draws the 3D part behind it.
+## Everything outside the race. The top bar and the tabs at the bottom are always
+## there; the page in between changes. stage.gd draws the 3D part behind Home,
+## Garage and Toolbox. The other pages live in page_*.gd.
 
 signal play_pressed
+signal private_pressed(rules: Dictionary) ## A private game with these Tuning values.
 signal debug_pressed
+signal settings_changed
 signal look_changed(look: Dictionary) ## Trying something on, or wearing it.
 signal page_changed(page: Page)
 signal sound(what: StringName, pitch: float)
 
-enum Page { HOME, GARAGE, SHOP }
+enum Page { HOME, GARAGE, SHOP, POWERS, COINS, FRIENDS, RANKS, SETTINGS }
 
 const TABS := { "body": "Body", "wheels": "Wheels", "paint": "Paint", "driver": "Driver", "style": "Style" }
+## The tabs at the bottom: page, words, picture.
+const NAV: Array = [[Page.SHOP, "Toolbox", "toolbox"], [Page.GARAGE, "Garage", "car_formula"], [Page.HOME, "Home", "ui_house"], [Page.POWERS, "Power-ups", "turbo"], [Page.COINS, "Coins", "ui_coins"]]
+const TITLES := { Page.GARAGE: "Garage", Page.SHOP: "Mystery Toolbox", Page.POWERS: "Power-ups", Page.COINS: "Coin Store", Page.FRIENDS: "Friends", Page.RANKS: "Leaderboard", Page.SETTINGS: "Settings" }
+const NAV_HEIGHT := 122.0
 
 var page := Page.HOME
 var open_toolbox: Callable ## stage.open_toolbox, set by game.gd.
 
+var _all: Control # Everything, full screen.
 var _root: MarginContainer
+var _backdrop: UiKit.Backdrop
+var _header: Label
+var _gap: Control
 var _title: Control
 var _pages := {}
 var _wallet: Label
 var _level: LevelBar
-var _badge: Label
-var _back: Button
+var _nav: Control
+var _nav_buttons := {}
+var _badge: Control
+var _gift: Button
+var _gift_time: Label
+var _popup: Control
 var _clock := 0.0
 
 # Garage
@@ -33,6 +49,7 @@ var _shown := {} # The item on the info card.
 
 # Shop
 var _open: Button
+var _odds: Control
 var _price: Label
 var _price_coin: Control
 var _reveal: VBoxContainer
@@ -41,33 +58,37 @@ var _busy := false
 
 
 func _ready() -> void:
+	_all = Control.new()
+	_all.theme = UiTheme.get_theme()
+	_all.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_all.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_all)
+	_backdrop = UiKit.Backdrop.new()
+	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_all.add_child(_backdrop)
 	_root = MarginContainer.new()
-	_root.theme = UiTheme.get_theme()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side: Array in [["left", 26], ["right", 26], ["top", 46], ["bottom", 36]]:
-		_root.add_theme_constant_override("margin_" + side[0], side[1])
-	add_child(_root)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 14)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_all.add_child(_root)
+	var col := UiKit.column(12)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(col)
 	_build_top(col)
-
-	_title = VBoxContainer.new()
-	_title.add_theme_constant_override("separation", -26)
-	col.add_child(_title)
-	_word("HONK HOP", 74, Palette.YELLOW)
-	_word("RACERS", 66, Palette.PINK)
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(gap)
-
-	for build: Array in [[Page.HOME, _build_home], [Page.GARAGE, _build_garage], [Page.SHOP, _build_shop]]:
-		var box := VBoxContainer.new()
-		box.add_theme_constant_override("separation", 12)
+	_header = UiKit.text("", 44, Palette.YELLOW)
+	_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_header)
+	_gap = UiKit.spacer()
+	col.add_child(_gap)
+	for build: Array in [[Page.GARAGE, _build_garage], [Page.SHOP, _build_shop]]:
+		var box := UiKit.column(10)
 		col.add_child(box)
 		_pages[build[0]] = box
 		build[1].call(box)
+	_build_pages(col)
+	_build_home()
+	_build_nav()
+	_fit()
+	get_viewport().size_changed.connect(_fit)
 	go_to(Page.HOME)
 
 
@@ -75,9 +96,11 @@ func go_to(where: Page) -> void:
 	page = where
 	for p: Page in _pages:
 		_pages[p].visible = p == page
-	_title.visible = page == Page.HOME
-	_level.visible = page == Page.HOME
-	_back.visible = page != Page.HOME
+	_header.visible = page != Page.HOME
+	_header.text = TITLES.get(page, "")
+	var with_stage := page in [Page.HOME, Page.GARAGE, Page.SHOP]
+	_backdrop.visible = not with_stage
+	_gap.visible = with_stage
 	_shown = {}
 	_show_reveal({})
 	refresh()
@@ -85,12 +108,81 @@ func go_to(where: Page) -> void:
 
 
 func refresh() -> void:
-	_wallet.text = "Free!" if Tuning.on("free_coins") else str(SaveData.coins)
+	_wallet.text = "Free!" if Tuning.on("free_coins") else UiKit.short(SaveData.coins)
 	_level.fill(SaveData.xp, SaveData.xp)
-	_badge.text = str(SaveData.boxes)
-	_badge.get_parent().visible = SaveData.boxes > 0
+	_badge.get_child(0).text = str(SaveData.boxes)
+	_badge.visible = SaveData.boxes > 0
+	for p: Page in _nav_buttons:
+		_nav_buttons[p].set_on(p == page)
 	_refresh_garage()
 	_refresh_shop()
+	if _pages[page].has_method("refresh"):
+		_pages[page].refresh()
+
+
+## Tells you something, with an OK button.
+func say(title: String, words: String, picture: String, ok := "OK") -> void:
+	if _popup:
+		_popup.queue_free()
+	_popup = ColorRect.new()
+	_popup.color = Color(Palette.INK, 0.72)
+	_popup.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_all.add_child(_popup)
+	var card := UiKit.card(Palette.PURPLE, 24)
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	card.custom_minimum_size.x = 430
+	_popup.add_child(card)
+	var col := UiKit.column(14)
+	card.add_child(col)
+	col.add_child(UiKit.picture(picture, 170))
+	for line: Array in [[title, 40, Palette.YELLOW], [words, 24, Palette.WHITE]]:
+		if line[0] != "":
+			var l := UiKit.text(line[0], line[1], line[2], true)
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			col.add_child(l)
+	var close := UiKit.button(ok, 36, UiKit.GREEN, func() -> void:
+		sound.emit(&"tick", 1.2)
+		_popup.queue_free()
+		_popup = null)
+	close.custom_minimum_size.y = 84
+	col.add_child(close)
+	card.ready.connect(UiKit.pop.bind(card), CONNECT_DEFERRED)
+	UiKit.pop.call_deferred(card)
+
+
+func _soon(words: String) -> void:
+	sound.emit(&"tick", 0.7)
+	say("Coming soon!", words, "drone")
+
+
+# --- Free gift ----------------------------------------------------------------------
+
+func _press_gift() -> void:
+	if SaveData.gift_wait() > 0.0:
+		sound.emit(&"tick", 0.7)
+		UiKit.shake(_gift)
+		return
+	var gift := SaveData.open_gift()
+	refresh()
+	sound.emit(&"fanfare", 1.0)
+	if gift.has("boxes"):
+		say("Free toolbox!", "Open it in the Toolbox tab.", "toolbox", "Yay!")
+	else:
+		say("+%d coins!" % gift.coins, "Come back in 3 hours for more.", "ui_coins", "Yay!")
+
+
+func _show_gift() -> void:
+	var left := ceili(SaveData.gift_wait())
+	if left > 0:
+		_gift_time.text = "%d:%02d:%02d" % [left / 3600, left / 60 % 60, left % 60]
+		_gift.rotation = 0.0
+	else:
+		_gift_time.text = "OPEN!"
+		_gift.pivot_offset = _gift.size * 0.5
+		_gift.rotation = sin(_clock * 16.0) * 0.09 * maxf(0.0, sin(_clock * 2.2))
+	_gift_time.add_theme_color_override("font_color", Palette.WHITE if left > 0 else Palette.YELLOW)
 
 
 # --- Garage -----------------------------------------------------------------------
@@ -119,7 +211,7 @@ func _refresh_garage() -> void:
 func _card(item: Dictionary) -> Button:
 	var mine := SaveData.owned.has(item.id)
 	var card := _empty_card(Catalog.RARITY_COLORS[item.rarity] if mine else Palette.INK.lightened(0.1), SaveData.is_using(item))
-	var picture := _picture("res://art/icons/%s.png" % item.id)
+	var picture := UiKit.picture(item.id)
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
 	card.add_child(picture)
 	if not mine:
@@ -147,7 +239,7 @@ func _card(item: Dictionary) -> Button:
 ## "No style": the driver's own clothes.
 func _plain_card() -> Button:
 	var card := _empty_card(Catalog.RARITY_COLORS[0], SaveData.styles.get(SaveData.using.driver, "") == "")
-	var picture := _picture("res://art/icons/%s.png" % SaveData.using.driver)
+	var picture := UiKit.picture(SaveData.using.driver)
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
 	card.add_child(picture)
 	card.pressed.connect(func() -> void:
@@ -163,13 +255,11 @@ func _empty_card(color: Color, using: bool) -> Button:
 	var card := Button.new()
 	card.focus_mode = Control.FOCUS_NONE
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.custom_minimum_size.y = 112
+	card.custom_minimum_size.y = 106
 	UiTheme.tint(card, color, 6)
 	if using:
 		for state: String in ["normal", "hover", "pressed"]:
-			var box: StyleBoxFlat = card.get_theme_stylebox(state)
-			box.border_color = Palette.WHITE
-			box.set_border_width_all(8)
+			(card.get_theme_stylebox(state) as CandyBox).rim = 6.0
 	return card
 
 
@@ -183,13 +273,13 @@ func _fill_info(panel: PanelContainer, item: Dictionary) -> void:
 	panel.add_child(col)
 	if item.is_empty():
 		var plain := Catalog.find(SaveData.using.driver)
-		col.add_child(_text(plain.name, 28, Palette.WHITE))
-		col.add_child(_text("Normal clothes. Find styles in toolboxes: they look cooler and give more XP.", 19, Palette.CREAM, true))
+		col.add_child(UiKit.text(plain.name, 28, Palette.WHITE))
+		col.add_child(UiKit.text("Normal clothes. Find styles in toolboxes: they look cooler and give more XP.", 19, Palette.CREAM, true))
 		return
 	var color: Color = Catalog.RARITY_COLORS[item.rarity]
 	var top := HBoxContainer.new()
 	col.add_child(top)
-	var title := _text(item.name, 28, Palette.WHITE)
+	var title := UiKit.text(item.name, 28, Palette.WHITE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
 	var chip := PanelContainer.new()
@@ -199,23 +289,23 @@ func _fill_info(panel: PanelContainer, item: Dictionary) -> void:
 	skin.set_border_width_all(3)
 	chip.add_theme_stylebox_override("panel", skin)
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	chip.add_child(_text(Catalog.RARITY_NAMES[item.rarity], 19, Palette.WHITE))
+	chip.add_child(UiKit.text(Catalog.RARITY_NAMES[item.rarity], 19, Palette.WHITE))
 	top.add_child(chip)
 	var words: String = item.get("text", "")
 	if item.kind == "style":
 		words = "+%d%% XP after every race." % roundi(item.xp * 100.0)
 	elif item.kind == "paint":
 		words = "A new color for any car."
-	col.add_child(_text(words, 19, Palette.CREAM, true))
+	col.add_child(UiKit.text(words, 19, Palette.CREAM, true))
 	if not SaveData.owned.has(item.id):
-		col.add_child(_text("Hiding in a toolbox!", 19, Palette.YELLOW))
+		col.add_child(UiKit.text("Hiding in a toolbox!", 19, Palette.YELLOW))
 	elif item.has("pips"):
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		col.add_child(row)
 		for i in 2:
-			row.add_child(_text(["Top speed", "Launch"][i], 18, Palette.CREAM))
-			row.add_child(Pips.new(item.pips[i], [Palette.ORANGE, Palette.LIME][i]))
+			row.add_child(UiKit.text(["Top speed", "Launch"][i], 18, Palette.CREAM))
+			row.add_child(UiKit.Steps.new(item.pips[i], 5, [Palette.ORANGE, Palette.LIME][i]))
 
 
 # --- Toolbox shop -------------------------------------------------------------------
@@ -223,11 +313,11 @@ func _fill_info(panel: PanelContainer, item: Dictionary) -> void:
 func _refresh_shop() -> void:
 	var free := SaveData.boxes > 0
 	_price_coin.visible = not free
-	_price.text = "FREE  x%d" % SaveData.boxes if free else str(SaveData.BOX_PRICE)
+	_price.text = "FREE x%d" % SaveData.boxes if free else str(SaveData.BOX_PRICE)
 	if SaveData.left_to_find().is_empty():
 		_price.text = "You have it all!"
 		_price_coin.visible = false
-	UiTheme.tint(_open, Palette.PINK if SaveData.can_open() else Palette.BLENDER["Metal"], 12)
+	UiTheme.tint(_open, UiKit.GREEN if SaveData.can_open() else Palette.BLENDER["Metal"], 12, 6.0)
 
 
 func _press_open() -> void:
@@ -245,11 +335,9 @@ func _press_open() -> void:
 	_show_reveal({})
 	refresh()
 	_pages[Page.SHOP].visible = false
-	_back.visible = false
 	open_toolbox.call(_found, func(what: StringName, pitch: float) -> void: sound.emit(what, pitch), func() -> void:
 		_busy = false
 		_pages[Page.SHOP].visible = page == Page.SHOP
-		_back.visible = page != Page.HOME
 		_show_reveal(_found))
 
 
@@ -258,9 +346,10 @@ func _show_reveal(item: Dictionary) -> void:
 		_reveal.remove_child(old)
 		old.queue_free()
 	_reveal.visible = not item.is_empty()
+	_odds.visible = item.is_empty() # Makes room for the prize.
 	if item.is_empty():
 		return
-	var kind := _text(Catalog.KIND_NAMES[item.kind], 24, Palette.WHITE)
+	var kind := UiKit.text(Catalog.KIND_NAMES[item.kind], 24, Palette.WHITE)
 	if item.kind == "style":
 		kind.text = "Style for %s" % Catalog.find(item.driver).name
 	kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -269,7 +358,7 @@ func _show_reveal(item: Dictionary) -> void:
 	panel.add_theme_stylebox_override("panel", UiTheme.blob(Catalog.RARITY_COLORS[item.rarity].darkened(0.35), 24, 16))
 	_reveal.add_child(panel)
 	_fill_info(panel, item)
-	var use := _button("Use it now", 32, Palette.TEAL, func() -> void:
+	var use := UiKit.button("Use it now", 32, Palette.TEAL, func() -> void:
 		SaveData.use(item)
 		sound.emit(&"pickup", 1.0)
 		_tab = item.kind
@@ -283,79 +372,177 @@ func _show_reveal(item: Dictionary) -> void:
 
 # --- Building -----------------------------------------------------------------------
 
+func _fit() -> void:
+	var safe := UiKit.safe_space(_all)
+	for side: Array in [["left", 18], ["right", 18], ["top", 20 + safe.x], ["bottom", NAV_HEIGHT + safe.y + 14]]:
+		_root.add_theme_constant_override("margin_" + side[0], int(side[1]))
+	_nav.offset_top = -NAV_HEIGHT - safe.y
+
+
+## Level, coins and settings.
 func _build_top(col: Control) -> void:
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 14)
+	var top := UiKit.row(10)
 	top.custom_minimum_size.y = 66
 	col.add_child(top)
-	_back = Button.new()
-	_back.focus_mode = Control.FOCUS_NONE
-	_back.custom_minimum_size = Vector2(78, 66)
-	UiTheme.tint(_back, Palette.BLUE, 8)
-	var home := Glyph.make(Glyph.Kind.HOME, 0)
-	home.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
-	_back.add_child(home)
-	_back.pressed.connect(func() -> void: go_to(Page.HOME))
-	top.add_child(_back)
 	_level = LevelBar.new()
 	_level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_level.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(_level)
-	var gap := Control.new()
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gap.size_flags_stretch_ratio = 0.25
-	top.add_child(gap)
-	var wallet := UiTheme.coin_counter()
-	_wallet = wallet.get_meta("label")
+	var wallet := UiKit.button("", 28, Palette.PURPLE, go_to.bind(Page.COINS))
+	wallet.custom_minimum_size = Vector2(178, 64)
+	wallet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(wallet)
+	var row := UiKit.row(6)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 8
+	row.offset_right = -10
+	row.offset_bottom = -6
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wallet.add_child(row)
+	row.add_child(UiKit.picture("coin", 42))
+	_wallet = UiKit.text("0", 27)
+	_wallet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(_wallet)
+	row.add_child(UiKit.text("+", 34, Palette.LIME))
+	var gear := UiKit.button("", 20, UiKit.GREEN, go_to.bind(Page.SETTINGS))
+	gear.custom_minimum_size = Vector2(66, 64)
+	gear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_put_picture(gear, "ui_gear", 9)
+	top.add_child(gear)
 
 
-func _build_home(box: Control) -> void:
-	var play := _button("PLAY", 56, Palette.PINK, play_pressed.emit)
-	play.custom_minimum_size.y = 116
-	box.add_child(play)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	box.add_child(row)
-	var garage := _button("Garage", 30, Palette.TEAL, go_to.bind(Page.GARAGE))
-	var shop := _button("Toolbox", 30, Palette.ORANGE, go_to.bind(Page.SHOP))
-	for b: Button in [garage, shop]:
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 84
+func _build_home() -> void:
+	var home := Control.new()
+	home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_all.add_child(home)
+	_pages[Page.HOME] = home
+
+	_title = Control.new()
+	_title.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_title.offset_top = 104
+	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home.add_child(_title)
+	_title.add_child(Logo.new())
+
+	var play := UiKit.button("PLAY", 84, UiKit.GREEN, play_pressed.emit, 9.0)
+	play.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	play.offset_left = -190
+	play.offset_right = 190
+	play.offset_top = -NAV_HEIGHT - 176
+	play.offset_bottom = -NAV_HEIGHT - 26
+	home.add_child(play)
+
+	_gift = _side_button(home, "ui_gift", "", Palette.PINK, false, 0, _press_gift)
+	_gift_time = _gift.get_meta("words")
+	_side_button(home, "ui_friends", "Friends", Palette.TEAL, true, 0, go_to.bind(Page.FRIENDS))
+	_side_button(home, "ui_trophy", "Ranks", Palette.ORANGE, true, 1, go_to.bind(Page.RANKS))
+
+
+## Round button at the side of the screen, with a word under it.
+func _side_button(parent: Control, picture: String, words: String, color: Color, right: bool, spot: int, action: Callable) -> Button:
+	var b := UiKit.button("", 20, color, action, 5.0)
+	for box: String in ["normal", "hover", "pressed"]:
+		(b.get_theme_stylebox(box) as CandyBox).radius = 60
+	b.set_anchors_preset(Control.PRESET_CENTER_RIGHT if right else Control.PRESET_CENTER_LEFT)
+	b.offset_left = -112 if right else 14
+	b.offset_right = -14 if right else 112
+	b.offset_top = -180 + spot * 142
+	b.offset_bottom = b.offset_top + 98
+	_put_picture(b, picture, 13)
+	parent.add_child(b)
+	var tag := UiKit.card(color.darkened(0.18), 3)
+	tag.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	tag.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tag.offset_top = -14
+	tag.offset_bottom = 24
+	tag.custom_minimum_size.x = 100
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(tag)
+	var label := UiKit.text(words, 19)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tag.add_child(label)
+	b.set_meta("words", label)
+	return b
+
+
+func _build_pages(col: Control) -> void:
+	var powers := PagePowers.new()
+	powers.bought.connect(refresh)
+	powers.sound.connect(sound.emit)
+	var coins := PageCoins.new()
+	coins.soon.connect(_soon)
+	var friends := PageFriends.new()
+	friends.soon.connect(_soon)
+	friends.start.connect(private_pressed.emit)
+	var settings := PageSettings.new()
+	settings.changed.connect(settings_changed.emit)
+	settings.debug_pressed.connect(debug_pressed.emit)
+	for pair: Array in [[Page.POWERS, powers], [Page.COINS, coins], [Page.FRIENDS, friends], [Page.RANKS, PageRanks.new()], [Page.SETTINGS, settings]]:
+		_pages[pair[0]] = pair[1]
+		col.add_child(pair[1])
+
+
+func _build_nav() -> void:
+	_nav = PanelContainer.new()
+	var skin := UiTheme.blob(UiKit.NAVY, 0, 0)
+	skin.set_border_width_all(0)
+	skin.border_width_top = 6
+	_nav.add_theme_stylebox_override("panel", skin)
+	_nav.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_nav.offset_top = -NAV_HEIGHT
+	_all.add_child(_nav)
+	var row := UiKit.row(0)
+	_nav.add_child(row)
+	for info: Array in NAV:
+		var b := NavButton.new(info[1], info[2])
+		b.pressed.connect(func() -> void:
+			if _busy:
+				return
+			sound.emit(&"tick", 1.0)
+			go_to(info[0]))
 		row.add_child(b)
+		_nav_buttons[info[0]] = b
 	# A red dot with the number of free toolboxes.
-	var dot := PanelContainer.new()
-	dot.add_theme_stylebox_override("panel", UiTheme.blob(Palette.RED, 20, 5))
-	dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	dot.position += Vector2(-34, -18)
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shop.add_child(dot)
-	_badge = _text("1", 22, Palette.WHITE)
-	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_badge.custom_minimum_size.x = 26
-	dot.add_child(_badge)
-	box.add_child(_button("Debug", 22, Palette.BLUE, debug_pressed.emit))
+	_badge = UiKit.card(Palette.RED, 3)
+	_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_badge.offset_left = -44
+	_badge.offset_right = -8
+	_badge.offset_top = 4
+	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var many := UiKit.text("1", 20)
+	many.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_badge.add_child(many)
+	_nav_buttons[Page.SHOP].add_child(_badge)
+
+
+func _put_picture(b: Button, icon: String, margin: int) -> void:
+	var p := UiKit.picture(icon)
+	b.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, margin)
+	p.offset_bottom -= 5
 
 
 func _build_garage(box: Control) -> void:
 	_info = PanelContainer.new()
-	_info.custom_minimum_size.y = 122
+	_info.custom_minimum_size.y = 118
 	box.add_child(_info)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 6)
 	box.add_child(tabs)
 	for kind: String in TABS:
-		var tab := _button(TABS[kind], 21, Palette.PURPLE, func() -> void:
+		var tab := UiKit.button(TABS[kind], 19, Palette.PURPLE, func() -> void:
 			_tab = kind
 			_shown = {}
 			sound.emit(&"tick", 1.0)
 			_refresh_garage())
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.custom_minimum_size.y = 58
+		tab.custom_minimum_size.y = 52
 		tabs.add_child(tab)
 		_tab_buttons[kind] = tab
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = 318
+	scroll.custom_minimum_size.y = 226
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	_grid = GridContainer.new()
@@ -374,16 +561,17 @@ func _build_shop(box: Control) -> void:
 	var odds := HBoxContainer.new()
 	odds.add_theme_constant_override("separation", 6)
 	box.add_child(odds)
+	_odds = odds
 	for r in 4:
 		var chip := PanelContainer.new()
 		chip.add_theme_stylebox_override("panel", UiTheme.blob(Catalog.RARITY_COLORS[r], 16, 6))
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var label := _text("%s\n%d%%" % [Catalog.RARITY_NAMES[r], Catalog.ODDS[r]], 18, Palette.WHITE)
+		var label := UiKit.text("%s\n%d%%" % [Catalog.RARITY_NAMES[r], Catalog.ODDS[r]], 18, Palette.WHITE)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		chip.add_child(label)
 		odds.add_child(chip)
-	_open = _button("", 40, Palette.PINK, _press_open)
-	_open.custom_minimum_size.y = 116
+	_open = UiKit.button("", 40, UiKit.GREEN, _press_open)
+	_open.custom_minimum_size.y = 124
 	box.add_child(_open)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -391,77 +579,101 @@ func _build_shop(box: Control) -> void:
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_open.add_child(row)
-	var icon := _picture("res://art/icons/toolbox.png")
+	var icon := UiKit.picture("toolbox")
 	icon.custom_minimum_size = Vector2(96, 96)
 	row.add_child(icon)
-	_price_coin = _picture("res://art/icons/coin.png")
+	_price_coin = UiKit.picture("coin")
 	_price_coin.custom_minimum_size = Vector2(54, 54)
 	row.add_child(_price_coin)
-	_price = _text("", 42, Palette.WHITE)
+	_price = UiKit.text("", 42, Palette.WHITE)
 	row.add_child(_price)
 
 
-func _picture(path: String) -> TextureRect:
-	var t := TextureRect.new()
-	if ResourceLoader.exists(path):
-		t.texture = load(path)
-	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return t
-
-
-func _text(text: String, font_size: int, color: Color, long := false) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_constant_override("outline_size", 8)
-	l.add_theme_color_override("font_color", color)
-	if long:
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return l
-
-
-func _button(text: String, font_size: int, color: Color, action: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", font_size)
-	UiTheme.tint(b, color, 10)
-	b.pressed.connect(action)
-	return b
-
-
-func _word(text: String, font_size: int, color: Color) -> void:
-	var l := Label.new()
-	l.text = text
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_constant_override("outline_size", 26)
-	l.add_theme_color_override("font_color", color)
-	_title.add_child(l)
-
-
 func _process(dt: float) -> void:
+	if not visible:
+		return
 	_clock += dt
-	_title.pivot_offset = _title.size * 0.5
-	_title.rotation = sin(_clock * 2.0) * 0.03
-	_title.scale = Vector2.ONE * (1.0 + 0.02 * sin(_clock * 5.0))
+	_show_gift()
+	_title.rotation = sin(_clock * 2.0) * 0.025
 
 
-## Five little blocks, some of them filled in.
-class Pips extends Control:
-	var _count := 0
-	var _color: Color
+## The name of the game, every letter dancing on its own.
+class Logo extends Control:
+	const WORDS: Array = [["HONK HOP", 78, 0.0], ["RACERS", 80, 84.0]]
+	var _time := 0.0
 
-	func _init(count: int, color: Color) -> void:
-		_count = count
-		_color = color
-		custom_minimum_size = Vector2(98, 22)
+	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	func _process(dt: float) -> void:
+		if is_visible_in_tree():
+			_time += dt
+			queue_redraw()
+
 	func _draw() -> void:
-		for i in 5:
-			var box := Rect2(i * 20, 3, 16, 18)
-			draw_rect(box.grow(2.5), Palette.INK)
-			draw_rect(box, _color if i < _count else Palette.INK.lightened(0.25))
+		var font := get_theme_default_font()
+		for layer in 3: # Soft drop, outline, letters.
+			for line in WORDS.size():
+				var words: String = WORDS[line][0]
+				var big: int = WORDS[line][1]
+				var x := -font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x * 0.5
+				for i in words.length():
+					var wide := font.get_string_size(words[i], HORIZONTAL_ALIGNMENT_LEFT, -1, big).x
+					var hop := absf(sin(_time * 2.6 - i * 0.55 - line * 0.8)) * 7.0
+					var at := Vector2(x + wide * 0.5, WORDS[line][2] + 70.0 - hop)
+					draw_set_transform(at, (0.09 if (i + line) % 2 == 0 else -0.09) + sin(_time * 2.0 + i) * 0.03)
+					var from := Vector2(-wide * 0.5, 0)
+					match layer:
+						0: draw_string_outline(font, from + Vector2(0, 9), words[i], HORIZONTAL_ALIGNMENT_LEFT, -1, big, 26, Palette.INK)
+						1: draw_string_outline(font, from, words[i], HORIZONTAL_ALIGNMENT_LEFT, -1, big, 26, Palette.INK)
+						2: draw_string(font, from, words[i], HORIZONTAL_ALIGNMENT_LEFT, -1, big, Palette.YELLOW if line == 0 else Palette.PINK)
+					x += wide
+		draw_set_transform(Vector2.ZERO)
+
+
+## One tab at the bottom. The one you're on is bigger and brighter.
+class NavButton extends Button:
+	var _icon: TextureRect
+	var _words: Label
+	var _on := false
+
+	func _init(words: String, icon: String) -> void:
+		focus_mode = Control.FOCUS_NONE
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		custom_minimum_size.y = Menu.NAV_HEIGHT - 6
+		for state: String in ["normal", "hover", "pressed"]:
+			add_theme_stylebox_override(state, StyleBoxEmpty.new())
+		_icon = UiKit.picture(icon)
+		add_child(_icon)
+		_words = UiKit.text(words, 21)
+		_words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		add_child(_words)
+		resized.connect(_place)
+
+	func set_on(on: bool) -> void:
+		var fresh := on and not _on
+		_on = on
+		size_flags_stretch_ratio = 1.25 if on else 1.0
+		_place()
+		queue_redraw()
+		if fresh and is_inside_tree():
+			UiKit.pop(_icon, 0.7)
+
+	func _place() -> void:
+		var big := 92.0 if _on else 66.0
+		_icon.size = Vector2(big, big)
+		_icon.position = Vector2(size.x * 0.5 - big * 0.5, -16.0 if _on else 10.0)
+		_words.size = Vector2(size.x, 30)
+		_words.position = Vector2(0, 76)
+		_words.add_theme_color_override("font_color", Palette.YELLOW if _on else Palette.WHITE)
+
+	func _draw() -> void:
+		if _on:
+			var box := StyleBoxFlat.new()
+			box.bg_color = UiKit.SKY.darkened(0.12)
+			box.border_color = Palette.INK
+			box.set_border_width_all(6)
+			box.border_width_bottom = 0
+			box.corner_radius_top_left = 22
+			box.corner_radius_top_right = 22
+			draw_style_box(box, Rect2(Vector2(0, -22), Vector2(size.x, 400)))

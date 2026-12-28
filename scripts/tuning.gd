@@ -41,15 +41,18 @@ const SWITCHES := {
 ## -1 means "all / random".
 const PICKS := { "only_obstacle": -1, "only_item": -1 }
 
+## Rules of a private game. They win from the values below while it lasts.
+static var rules := {}
+
 static var _values := {}
 
 
 static func num(key: String) -> float:
-	return _all()[key]
+	return rules.get(key, _all()[key])
 
 
 static func on(key: String) -> bool:
-	return _all()[key]
+	return rules.get(key, _all()[key])
 
 
 static func pick(key: String) -> int:

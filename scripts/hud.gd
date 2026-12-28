@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal play_again
 signal menu_pressed
+signal powers_pressed
 signal pause_pressed
 
 var _root: Control
@@ -19,7 +20,8 @@ var _lights: StartLights
 var _timers: PowerTimers
 var _hint: SwipeHint
 var _lines: SpeedLines
-var _card: PanelContainer
+var _card: Control
+var _card_top: Control
 var _card_cup: Glyph
 var _card_place: Label
 var _card_time: Label
@@ -82,7 +84,8 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_safe_area)
 
 
-func reset() -> void:
+func reset(just_fun := false) -> void:
+	_coins.get_parent().get_parent().visible = not just_fun
 	_over = false
 	_bar.visible = true
 	_card.visible = false
@@ -167,8 +170,8 @@ func end_race() -> void:
 	_bar.visible = false
 
 
-## The card under the podium.
-func show_finish(place: int, seconds: float, coins: int, old_xp: int) -> void:
+## The end screen. A private game (`just_fun`) gives no coins and no XP.
+func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun := false) -> void:
 	var medal: Color = [Palette.YELLOW, Color("d5dbe6"), Color("e0935a")][place - 1] if place <= 3 else Palette.PURPLE.lightened(0.35)
 	_card_cup.color = medal
 	_card_cup.queue_redraw()
@@ -176,10 +179,12 @@ func show_finish(place: int, seconds: float, coins: int, old_xp: int) -> void:
 	_card_time.text = "%.1f" % seconds
 	_card_coins.text = "+%d" % coins
 	_card.visible = true
+	_card_coins.get_parent().visible = not just_fun
+	_card_level.visible = not just_fun
 	_card_level.fill(old_xp, SaveData.xp, 1.6)
 	end_race()
 	_lines.strength = 0.0
-	_bounce(_card, 0.4)
+	_bounce(_card_top, 0.4)
 
 
 # --- Building ---------------------------------------------------------------------
@@ -255,78 +260,78 @@ func _build_item_box() -> void:
 	_item_box.add_child(_item_icon)
 
 
+## After the race: result on top, the podium in the middle, and big buttons below,
+## just like the start page.
 func _build_card() -> void:
-	_card = PanelContainer.new()
-	# Sits low, so the podium shows above it.
-	_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_card.offset_top = -30
-	_card.offset_bottom = -30
-	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_card.custom_minimum_size = Vector2(420, 0)
-	_card.add_theme_stylebox_override("panel", UiTheme.blob(Palette.PURPLE, 30, 20))
+	_card = Control.new()
+	_card.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.visible = false
 	_root.add_child(_card)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	_card.add_child(box)
-	var top := HBoxContainer.new()
-	top.alignment = BoxContainer.ALIGNMENT_CENTER
-	top.add_theme_constant_override("separation", 26)
-	box.add_child(top)
-	_card_cup = Glyph.make(Glyph.Kind.CUP, 116)
-	top.add_child(_card_cup)
-	_card_place = Label.new()
+	var top := UiKit.card(Palette.PURPLE, 14)
+	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 18)
+	_card.add_child(top)
+	_card_top = top
+	var col := UiKit.column(6)
+	top.add_child(col)
+	var row := UiKit.row(20)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(row)
+	_card_cup = Glyph.make(Glyph.Kind.CUP, 122)
+	row.add_child(_card_cup)
+	_card_place = UiKit.text("", 50)
 	_card_place.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_card_place.offset_bottom = -40
 	_card_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_card_place.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_card_place.add_theme_font_size_override("font_size", 48)
 	_card_cup.add_child(_card_place)
-	var facts := GridContainer.new()
-	facts.columns = 2
-	facts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	facts.add_theme_constant_override("h_separation", 12)
-	top.add_child(facts)
-	facts.add_child(Glyph.make(Glyph.Kind.CLOCK, 48, Palette.CREAM))
-	_card_time = Label.new()
-	facts.add_child(_card_time)
-	facts.add_child(_picture("coin", 48))
-	_card_coins = Label.new()
-	facts.add_child(_card_coins)
+	var facts := UiKit.column(4)
+	facts.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(facts)
+	var time := UiKit.row(10)
+	facts.add_child(time)
+	time.add_child(Glyph.make(Glyph.Kind.CLOCK, 50, Palette.CREAM))
+	_card_time = UiKit.text("", 36)
+	time.add_child(_card_time)
+	var coins := UiKit.row(10)
+	facts.add_child(coins)
+	coins.add_child(UiKit.picture("coin", 50))
+	_card_coins = UiKit.text("", 36, Palette.YELLOW)
+	coins.add_child(_card_coins)
 	_card_level = LevelBar.new()
-	box.add_child(_card_level)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 12)
-	box.add_child(buttons)
-	var home := _symbol_button(Glyph.Kind.HOME, Palette.BLUE, menu_pressed.emit)
-	home.custom_minimum_size.x = 120
-	buttons.add_child(home)
-	var again := _symbol_button(Glyph.Kind.REPLAY, Palette.PINK, play_again.emit)
+	col.add_child(_card_level)
+
+	# Home, race again, power-ups.
+	var buttons := UiKit.row(10)
+	buttons.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	buttons.offset_left = 14
+	buttons.offset_right = -14
+	buttons.offset_top = -190
+	buttons.offset_bottom = -34
+	_card.add_child(buttons)
+	buttons.add_child(_round_button("ui_house", "Home", Palette.TEAL, menu_pressed.emit))
+	var again := UiKit.button("RACE\nAGAIN", 50, UiKit.GREEN, play_again.emit, 9.0)
+	again.add_theme_constant_override("line_spacing", -14)
 	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(again)
+	buttons.add_child(_round_button("turbo", "Power-ups", Palette.ORANGE, powers_pressed.emit))
 
 
-func _symbol_button(kind: Glyph.Kind, color: Color, action: Callable) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size.y = 88
-	b.focus_mode = Control.FOCUS_NONE
-	UiTheme.tint(b, color, 10)
-	b.pressed.connect(action)
-	var g := Glyph.make(kind, 0)
-	g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
-	b.add_child(g)
-	return b
-
-
-func _picture(icon: String, big: float) -> TextureRect:
-	var t := TextureRect.new()
-	t.texture = load("res://art/icons/%s.png" % icon)
-	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	t.custom_minimum_size = Vector2(big, big)
-	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return t
+func _round_button(icon: String, words: String, color: Color, action: Callable) -> Control:
+	var col := UiKit.column(0)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	var b := UiKit.button("", 20, color, action, 5.0)
+	for box: String in ["normal", "hover", "pressed"]:
+		(b.get_theme_stylebox(box) as CandyBox).radius = 60
+	b.custom_minimum_size = Vector2(104, 104)
+	col.add_child(b)
+	var p := UiKit.picture(icon)
+	b.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 15)
+	var label := UiKit.text(words, 21)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(label)
+	return col
 
 
 ## Springy scale from `from` back to normal.
@@ -338,13 +343,9 @@ func _bounce(c: Control, from: float) -> void:
 
 ## Keep clear of the iPhone notch and home bar.
 func _fit_safe_area() -> void:
-	if not OS.has_feature("mobile"):
-		return
-	var screen := Vector2(DisplayServer.window_get_size())
-	var safe := DisplayServer.get_display_safe_area()
-	var units := _root.get_viewport_rect().size.y / screen.y
-	_root.offset_top = safe.position.y * units
-	_root.offset_bottom = -maxf(0.0, screen.y - safe.end.y) * units
+	var safe := UiKit.safe_space(_root)
+	_root.offset_top = safe.x
+	_root.offset_bottom = -safe.y
 
 
 ## Cartoon streaks around the screen edge while boosting.

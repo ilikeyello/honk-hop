@@ -50,12 +50,15 @@ static func is_attack(kind: int) -> bool:
 
 
 ## `behind` = metres to the leader. A big gap makes a rocket much more likely.
-static func roll(place: int, racer_count: int, behind: float, rng: RandomNumberGenerator) -> Kind:
+static func roll(place: int, racer_count: int, behind: float, rng: RandomNumberGenerator, pool: Array = []) -> Kind:
 	# Stretch the four rows of the table over any number of racers.
 	var row := 1 if racer_count < 2 else 1 + roundi(3.0 * (place - 1) / (racer_count - 1))
 	var chances: Array = CHANCES[row].duplicate()
 	if row >= 3:
 		chances[Kind.ROCKET] *= clampf(behind / 35.0, 0.2, 3.0)
+	for i in chances.size():
+		if not pool.is_empty() and not pool.has(i):
+			chances[i] = 0 # Not unlocked yet.
 	var total := 0.0
 	for c: float in chances:
 		total += c

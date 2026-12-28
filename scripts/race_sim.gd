@@ -702,7 +702,7 @@ func give_item(id: int, kind := -1) -> void:
 	if kind < 0:
 		kind = Tuning.pick("only_item")
 	if kind < 0:
-		kind = Items.roll(r.place, racers.size(), ranking()[0].track_distance - r.track_distance, _rng)
+		kind = Items.roll(r.place, racers.size(), ranking()[0].track_distance - r.track_distance, _rng, r.perks.pool)
 	r.item = kind
 	happened.emit(&"item", id, kind)
 
@@ -719,17 +719,17 @@ func _use_item(r: RacerState) -> void:
 	happened.emit(&"use", r.id, kind)
 	match kind:
 		Items.Kind.TURBO:
-			r.turbo_time = Items.TURBO_TIME * r.perks.turbo_time
+			r.turbo_time = Items.TURBO_TIME * r.perks.turbo_time * r.perks.longer.get(Items.Kind.TURBO, 1.0)
 			_boost(r, r.turbo_time, Tuning.num("boost_speed") + 1.0, true)
 		Items.Kind.ROCKET:
-			r.rocket_time = Items.ROCKET_TIME
+			r.rocket_time = Items.ROCKET_TIME * r.perks.longer.get(Items.Kind.ROCKET, 1.0)
 			r.set_state(RacerState.State.AIR)
 		Items.Kind.SHIELD:
-			r.shield_time = Items.SHIELD_TIME * r.perks.shield_time
+			r.shield_time = Items.SHIELD_TIME * r.perks.shield_time * r.perks.longer.get(Items.Kind.SHIELD, 1.0)
 		Items.Kind.SPRINGS:
-			r.spring_time = Items.SPRING_TIME * r.perks.timed
+			r.spring_time = Items.SPRING_TIME * r.perks.timed * r.perks.longer.get(Items.Kind.SPRINGS, 1.0)
 		Items.Kind.MAGNET:
-			r.magnet_time = Items.MAGNET_TIME * r.perks.timed # Coins are local, see coins.gd.
+			r.magnet_time = Items.MAGNET_TIME * r.perks.timed * r.perks.longer.get(Items.Kind.MAGNET, 1.0) # Coins are local, see coins.gd.
 		Items.Kind.SPILL:
 			var trap := TrackFeature.new(_new_id(), TrackFeature.Kind.SPILL, r.lane_index, r.track_distance - 3.6, -1, _ground_height(r))
 			features.append(trap)
@@ -843,7 +843,7 @@ func _land_attack(a: Attack, t: RacerState) -> bool:
 				return false
 			if _is_protected(t) or t.shield_time > 0.0:
 				return _try_stun(t, RacerState.State.SPIN, 0.1) # Uses up the shield.
-			t.paint_time = Items.PAINT_TIME
+			t.paint_time = Items.PAINT_TIME * racers[a.owner].perks.longer.get(Items.Kind.PAINT, 1.0)
 			return true
 		Items.Kind.HOOK:
 			if not _try_stun(t, RacerState.State.SPIN, SPIN_TIME):

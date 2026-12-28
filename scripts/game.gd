@@ -35,6 +35,7 @@ var _iris: Iris
 var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
+var _earned := 0     # Coins from this race.
 var _clean_rows := 0 # Rows you dodged in this race. Good for XP.
 
 @onready var _track: Track = $Track
@@ -65,10 +66,15 @@ func _ready() -> void:
 	add_child(_iris)
 	_hud.play_again.connect(func() -> void: _iris.wipe(start_race))
 	_hud.menu_pressed.connect(func() -> void: _iris.wipe(open_menu))
+	_hud.powers_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.POWERS)))
 	_hud.pause_pressed.connect(func() -> void: _debug.open(true))
 	_menu = Menu.new()
 	add_child(_menu)
 	_menu.play_pressed.connect(func() -> void: _iris.wipe(start_race))
+	_menu.private_pressed.connect(func(rules: Dictionary) -> void:
+		Tuning.rules = rules
+		_iris.wipe(start_race))
+	_menu.settings_changed.connect(_use_settings)
 	_menu.debug_pressed.connect(func() -> void: _debug.open(false))
 	_menu.look_changed.connect(_stage.show_home)
 	_menu.page_changed.connect(_show_menu_page)
@@ -93,18 +99,34 @@ func _ready() -> void:
 		_karts.append(kart)
 		_colors.append(Palette.WHITE)
 		_looks.append(SaveData.my_look())
+	_use_settings()
 	open_menu()
 
 
+func _use_settings() -> void:
+	_sfx.muted = not SaveData.settings.sound
+
+
+func _buzz(milliseconds: int) -> void:
+	if SaveData.settings.buzz:
+		Input.vibrate_handheld(milliseconds)
+
+
+## A private game with its own rules: just for fun, so no coins, XP or wins.
+func is_private() -> bool:
+	return not Tuning.rules.is_empty()
+
+
 ## Start page: your driver next to the car.
-func open_menu() -> void:
+func open_menu(page := Menu.Page.HOME) -> void:
+	Tuning.rules = {}
 	in_menu = true
 	on_podium = false
 	_track.build(Tuning.num("race_length")) # Ready before you press Play.
 	_menu.visible = true
 	_hud.visible = false
 	_show_road(false)
-	_menu.go_to(Menu.Page.HOME)
+	_menu.go_to(page)
 
 
 func _show_menu_page(page: Menu.Page) -> void:
@@ -135,12 +157,16 @@ func show_podium() -> void:
 		looks.append(_looks[r.id])
 	_show_road(false)
 	_stage.show_podium(looks, mine)
-	var prize := SaveData.PLACE_COINS[mini(mine, 5)] if looks.size() > 1 else 5
-	SaveData.coins += prize
 	var old_xp := SaveData.xp
-	SaveData.add_race_xp(looks.size() - 1 - mine, _clean_rows)
-	SaveData.save()
-	_hud.show_finish(mine + 1, sim.racers[0].finish_time, _coins.picked + prize, old_xp)
+	if is_private():
+		_hud.show_finish(mine + 1, sim.racers[0].finish_time, 0, old_xp, true)
+	else:
+		_earned += SaveData.earn(SaveData.PLACE_COINS[mini(mine, 5)] if looks.size() > 1 else 5)
+		SaveData.add_race_xp(looks.size() - 1 - mine, _clean_rows)
+		if mine == 0 and looks.size() > 1:
+			SaveData.wins += 1
+		SaveData.save()
+		_hud.show_finish(mine + 1, sim.racers[0].finish_time, _earned, old_xp)
 	_sfx.play(&"fanfare" if mine < 3 else &"womp")
 	_party_in = 0.0
 
@@ -167,7 +193,7 @@ func _new_race() -> void:
 	var s := 7 if Tuning.on("same_track") else randi()
 	var course := CourseLayout.make(_track.length, s)
 	_track.show_course(course)
-	_coins.place(_track, course)
+	_coins.place(_track, [] as Array[TrackFeature] if is_private() else course)
 	var count := clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
 	sim.setup(NAMES.slice(0, count), course, _track.length, s)
 	for model: Node3D in _flying.values():
@@ -191,10 +217,15 @@ func _new_race() -> void:
 		if i < count:
 			_karts[i].reset(sim.racers[i])
 			sim.racers[i].perks = Perks.of(_looks[i])
+			# Rivals use the same power-ups as you, so it stays fair.
+			sim.racers[i].perks.pool = [] if is_private() else Powers.owned()
+			if i == 0:
+				sim.racers[i].perks.longer = Powers.bonuses()
 	_count_shown = 4
 	_clean_rows = 0
+	_earned = 0
 	_since_finish = 0.0
-	_hud.reset()
+	_hud.reset(is_private())
 
 
 ## Debug: puts everyone 150 m before the end, in the same order.
@@ -290,7 +321,7 @@ func _process(dt: float) -> void:
 	var spots: Array[float] = []
 	for r in sim.racers:
 		spots.append(sim.progress(r))
-	_hud.update_race(me, spots, _colors, _coins.picked)
+	_hud.update_race(me, spots, _colors, _earned)
 	_hud.show_stats(_stats_text(me) if Tuning.on("show_stats") else "")
 
 
@@ -405,7 +436,7 @@ func _listen_to_traffic(me: RacerState) -> void:
 
 
 func _on_coin(at: Vector3, worth: int) -> void:
-	SaveData.coins += worth
+	_earned += SaveData.earn(worth)
 	if worth > 1:
 		_fx.stars(at)
 	_sfx.play(&"coin", 0.7, 1.0 + minf(_coins.picked % 8, 7) * 0.05)
@@ -460,7 +491,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 				_sfx.play(&"beep", 0.6, 0.5)
 		&"attack_start":
 			if mine:
-				Input.vibrate_handheld(40)
+				_buzz(40)
 		&"attack_hit":
 			_show_attack_hit(id, other)
 		&"attack_missed", &"dodged":
@@ -485,7 +516,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_sfx.play(&"slam", loud * 0.45, 1.6)
 			if mine:
 				_camera.punch(4.0)
-				Input.vibrate_handheld(25)
+				_buzz(25)
 		&"clean": # Dodged a row: a tick that climbs higher and higher.
 			if mine:
 				_sfx.play(&"tick", 0.8, 0.8 + minf(other, 14) * 0.07)
@@ -562,7 +593,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_fx.smoke(at)
 			if mine:
 				_camera.shake(1.0)
-				Input.vibrate_handheld(80)
+				_buzz(80)
 		&"slip", &"rammed": # Spin: small one.
 			_fx.smoke(at)
 			_sfx.play(&"splat" if event == &"slip" else &"bonk", maxf(loud, _loudness(other) if event == &"rammed" else 0.0), 1.2)
@@ -617,7 +648,7 @@ func _squash_fx(id: int) -> void:
 	_sfx.play(&"bonk", maxf(_loudness(id), 0.3))
 	if id == 0:
 		_camera.shake(0.9)
-		Input.vibrate_handheld(80)
+		_buzz(80)
 
 
 func _show_attack_hit(id: int, by: int) -> void:
