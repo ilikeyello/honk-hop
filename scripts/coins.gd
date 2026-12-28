@@ -88,6 +88,8 @@ func _place_route(ramp: TrackFeature, row: Array) -> void:
 func update(me: RacerState, clock: float, dt: float) -> void:
 	var shown := 0
 	var spin := Basis(Vector3.UP, clock * 4.0)
+	# High up on springs or a rocket, the coins in your lane jump up to you.
+	var lifts := me.finish_time < 0.0 and (me.high_jump or me.spring_time > 0.0 or me.rocket_time > 0.0) and me.height > 0.4
 	var pulls := me.magnet_time > 0.0 and me.finish_time < 0.0
 	for i in _coins.size():
 		var c := _coins[i]
@@ -102,9 +104,12 @@ func update(me: RacerState, clock: float, dt: float) -> void:
 			c = c.lerp(Vector3(me.track_distance + 0.5, me.lane_index, me.height + 0.7), pull)
 			_coins[i] = c
 			gap = c.x - me.track_distance
+		elif lifts and gap < 9.0 and absf(c.y - me.lane_index) < 0.4 and c.z < me.height + 0.7:
+			c.z = lerpf(c.z, me.height + 0.7, 1.0 - exp(-14.0 * dt))
+			_coins[i] = c
 		var where := _track.sample(c.x, c.y * Track.LANE_WIDTH, c.z)
 		var near := absf(gap) < 1.6 and absf(c.y - me.lane_index) < 0.4
-		if near and absf(c.z - 0.7 - me.height) < REACH and me.finish_time < 0.0:
+		if near and (lifts or absf(c.z - 0.7 - me.height) < REACH) and me.finish_time < 0.0:
 			_taken[i] = true
 			picked += 1
 			collected.emit(where.origin)

@@ -31,7 +31,7 @@ func punch(amount: float) -> void:
 ## `intro` goes 0 -> 1: starts in front of the karts, swings round behind.
 ## `outro` is seconds since the player finished (0 = still racing).
 func follow(track: Track, distance: float, lane: float, height: float, boosting: bool, intro: float, outro: float, dt: float) -> void:
-	_x = lerpf(_x, lane * Track.LANE_WIDTH * 0.55, 1.0 - exp(-9.0 * dt))
+	_x = lerpf(_x, lane * Track.LANE_WIDTH * 0.55, 1.0 - exp(-14.0 * dt))
 	_h = lerpf(_h, height * lerpf(0.4, 0.85, smoothstep(1.7, 2.9, height)), 1.0 - exp(-7.0 * dt))
 	_stretch = lerpf(_stretch, 1.0 if boosting else 0.0, 1.0 - exp(-6.0 * dt))
 	_punch = move_toward(_punch, 0.0, 22.0 * dt)

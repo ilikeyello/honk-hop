@@ -17,6 +17,10 @@ const SPRING_JUMP := 1.42      ## Times normal jump: high enough for a bus roof.
 const MAGNET_TIME := 9.0
 const PAINT_TIME := 4.0
 
+## Power-ups that run for a while: their time and the colour of their bar.
+const TIMES := { Kind.TURBO: TURBO_TIME, Kind.ROCKET: ROCKET_TIME, Kind.SHIELD: SHIELD_TIME, Kind.SPRINGS: SPRING_TIME, Kind.MAGNET: MAGNET_TIME }
+const COLORS := { Kind.TURBO: Color("ff8a2b"), Kind.ROCKET: Color("ff4d4d"), Kind.SHIELD: Color("3dfff0"), Kind.SPRINGS: Color("a6ec3b"), Kind.MAGNET: Color("ff4f8b") }
+
 ## Power-ups that go after somebody: how far they can lock on, in metres.
 ## GLOVE, PAINT and HOOK pick the next racer ahead. DRONE picks the leader.
 ## HORN picks everybody in reach.
@@ -30,6 +34,17 @@ const CHANCES := {
 	3: [18, 6, 6, 16, 0, 10, 10, 4, 12, 8, 10],
 	4: [18, 18, 0, 12, 0, 14, 10, 0, 8, 10, 10],
 }
+
+
+## What's running on this racer right now: { Kind: seconds left }.
+static func running(r: RacerState) -> Dictionary:
+	var out := {}
+	if r.boost_time > 0.0 and is_equal_approx(r.boost_total, TURBO_TIME):
+		out[Kind.TURBO] = r.boost_time
+	for pair: Array in [[Kind.ROCKET, r.rocket_time], [Kind.SHIELD, r.shield_time], [Kind.SPRINGS, r.spring_time], [Kind.MAGNET, r.magnet_time]]:
+		if pair[1] > 0.0:
+			out[pair[0]] = pair[1]
+	return out
 
 
 static func is_attack(kind: int) -> bool:

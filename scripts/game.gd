@@ -475,15 +475,14 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 					_camera.shake(0.25)
 		&"duck":
 			_sfx.play(&"whoosh", loud, 0.6)
-		&"slam":
-			kart.kick(-13.0)
-			_sfx.play(&"slam", loud)
-			var s := sim.racers[id]
-			_fx.shockwave(_track.sample(s.track_distance, s.lane_index * Track.LANE_WIDTH))
+		&"slam": # Swiped down: a short, light thump. It happens a lot.
+			kart.kick(-9.0)
+			_sfx.play(&"slam", loud * 0.45, 1.5)
+			_fx.puffs(at, 5)
+			if other >= 0:
+				_track.bounce(other, 0.14)
 			if mine:
-				_camera.shake(0.7)
-		&"popped":
-			kart.kick(6.0)
+				_camera.shake(0.14)
 		&"curb":
 			kart.nudge(other)
 			_sfx.play(&"bonk", loud * 0.5, 1.4)
@@ -503,8 +502,18 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_karts[other].kick(6.0)
 			kart.kick(-6.0)
 			_sfx.play(&"bonk", loud * 0.6, 1.3)
-		&"head_bonk":
+		&"head_hop": # Landed on a head: just a wobble.
+			kart.kick(9.0)
+			_karts[other].wobble()
+			_sfx.play(&"boing", maxf(loud, _loudness(other)) * 0.8, 1.4)
+		&"head_bonk": # Slammed down on somebody: squashed!
 			kart.kick(10.0)
+			var hit := sim.racers[other]
+			_fx.shockwave(_track.sample(hit.track_distance, hit.lane_index * Track.LANE_WIDTH), 3.5)
+			_sfx.play(&"slam", maxf(loud, _loudness(other)))
+			if mine:
+				_camera.shake(0.45)
+				_mark_result(other, true)
 			_fx.stars(_karts[other].global_position + Vector3.UP)
 			_sfx.play(&"boing", maxf(loud, _loudness(other)), 1.3)
 			_sfx.play(&"bonk", maxf(loud, _loudness(other)))

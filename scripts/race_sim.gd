@@ -28,8 +28,11 @@ const RAMP_BOOST_SPEED := 1.3 ## Times normal speed.
 const RAMP_LATE := 0.08     ## Still counts this long after leaving the ramp.
 
 const RAMP_LAUNCH := 12.0
-const SLAM_SPEED := 32.0
-const DUCK_TIME := 0.65
+const SLAM_SPEED := 38.0    ## Swiping down in the air: straight down, landing in a duck.
+const DUCK_TIME := 0.6
+const JUMP_SNAP := 1.35     ## A plain jump is this much heavier: same height, less floating.
+const REMEMBER := 0.3       ## Seconds a swipe is remembered, so it can fire on landing.
+const LATE_JUMP := 0.1      ## You can still jump this long after rolling off a roof.
 
 const KART_LENGTH := 2.8
 const SHOVE_REACH := 2.6
@@ -49,9 +52,13 @@ const DODGES_TO_MAX := 10     ## Rows to dodge in a row for the full speed bonus
 # Attacks: the target gets a warning, and has to change lanes at the right moment.
 # (How long that moment lasts is "dodge_window" in tuning.gd.)
 const WAIT_FOR_ROOM := 8.0   ## An attack hangs back this long if there's no free lane.
-const ATTACK_METRES_PER_SECOND := 42.0
+# The closer the thrower, the less time you get.
+const ATTACK_BASE_TIME := 0.5
+const ATTACK_METRES_PER_SECOND := 27.0
+const ATTACK_LONGEST := 3.4
 
 const STOMP_BOUNCE := 6.5    ## Landing on top of an obstacle.
+const HEAD_BOUNCE := 6.5     ## Landing on a rival's head. Only a slam (swipe down) squashes them.
 const CLOSE_CALL := 0.3      ## Dodging this late (seconds) is a close call.
 
 const COUNT_STEP := 0.85
@@ -85,6 +92,7 @@ class Attack:
 	var total := 1.0      ## Seconds from launch to impact.
 	var time_left := 1.0
 	var from := 0.0       ## Where it was launched, in metres.
+	var window := 0.4     ## How long the dodge moment lasts.
 	var open := false     ## The dodge moment is on: change lanes now!
 	var opened_at := 0.0
 	var waited := 0.0
@@ -164,8 +172,11 @@ func command(id: int, cmd: Command) -> void:
 	if cmd == Command.UP and time < START_WINDOW and r.start_pressed == -1.0:
 		_start_boost(r)
 		return
-	r.queued_command = cmd
-	r.queued_time = 0.22
+	# Up and down replace each other. Lane changes never wipe out a waiting jump.
+	var upright := cmd == Command.UP or cmd == Command.DOWN
+	r.swipes = r.swipes.filter(func(s: Array) -> bool:
+		return s[0] != cmd and not (upright and (s[0] == Command.UP or s[0] == Command.DOWN)))
+	r.swipes.append([cmd, time + REMEMBER])
 
 
 func snapshot() -> Array:
@@ -201,7 +212,7 @@ func step(dt: float) -> void:
 	_wake_surprises(dt)
 	for r in racers:
 		_tick_timers(r, dt)
-		_run_queued_command(r)
+		_run_swipes(r)
 		_drive(r, dt)
 		_fly(r, dt)
 		_touch_features(r)
@@ -246,7 +257,6 @@ func _tick_timers(r: RacerState, dt: float) -> void:
 	r.spring_time = maxf(0.0, r.spring_time - dt)
 	r.magnet_time = maxf(0.0, r.magnet_time - dt)
 	r.paint_time = maxf(0.0, r.paint_time - dt)
-	r.queued_time -= dt
 	if r.close_call >= 0.0 and time - r.close_call > 0.45:
 		r.close_call = -1.0
 		if not r.is_stunned():
@@ -259,20 +269,22 @@ func _tick_timers(r: RacerState, dt: float) -> void:
 		r.set_state(RacerState.State.DRIVE if r.grounded else RacerState.State.AIR)
 
 
-func _run_queued_command(r: RacerState) -> void:
-	if r.queued_command < 0:
-		return
-	if r.queued_time <= 0.0:
-		r.queued_command = -1
-		return
-	if r.is_stunned():
-		return
-	if r.rocket_time > 0.0 and (r.queued_command == Command.UP or r.queued_command == Command.DOWN):
-		r.queued_command = -1
-		return
-	if r.queued_command != Command.USE and r.close_call < 0.0 and _about_to_hit(r):
+## Does what was swiped, as soon as it's possible.
+func _run_swipes(r: RacerState) -> void:
+	for swipe: Array in r.swipes.duplicate():
+		if time > swipe[1]:
+			r.swipes.erase(swipe)
+		elif not r.is_stunned() and _do_swipe(r, swipe[0]):
+			r.swipes.erase(swipe)
+
+
+## Returns false if it has to wait (a jump in mid-air fires on landing).
+func _do_swipe(r: RacerState, cmd: Command) -> bool:
+	if r.rocket_time > 0.0 and (cmd == Command.UP or cmd == Command.DOWN):
+		return true
+	if cmd != Command.USE and r.close_call < 0.0 and _about_to_hit(r):
 		r.close_call = time
-	match r.queued_command:
+	match cmd:
 		Command.USE:
 			_use_item(r)
 		Command.LEFT:
@@ -286,12 +298,15 @@ func _run_queued_command(r: RacerState) -> void:
 				_launch(r, RAMP_LAUNCH)
 				_boost(r, RAMP_BOOST, Tuning.num("kart_speed") * RAMP_BOOST_SPEED, true)
 				happened.emit(&"ramp", r.id, -1)
-			elif not r.grounded:
-				return # Keep it queued: it fires on landing.
+			elif not r.grounded and time - r.rolled_off > LATE_JUMP:
+				return false
+			elif r.spring_time > 0.0:
+				_launch(r, Tuning.num("jump_power") * Items.SPRING_JUMP)
+				r.high_jump = true
+				happened.emit(&"jump", r.id, 1)
 			else:
-				var springy := r.spring_time > 0.0
-				_launch(r, Tuning.num("jump_power") * (Items.SPRING_JUMP if springy else 1.0))
-				happened.emit(&"jump", r.id, 1 if springy else -1)
+				_launch(r, Tuning.num("jump_power") * sqrt(JUMP_SNAP), JUMP_SNAP)
+				happened.emit(&"jump", r.id, -1)
 		Command.DOWN:
 			if r.grounded:
 				r.set_state(RacerState.State.DUCK)
@@ -299,7 +314,7 @@ func _run_queued_command(r: RacerState) -> void:
 			elif r.state != RacerState.State.SLAM:
 				r.set_state(RacerState.State.SLAM)
 				r.vertical_speed = -SLAM_SPEED
-	r.queued_command = -1
+	return true
 
 
 ## Would the racer hit something in the next blink if they did nothing?
@@ -313,8 +328,10 @@ func _about_to_hit(r: RacerState) -> bool:
 	return false
 
 
-func _launch(r: RacerState, up_speed: float) -> void:
+func _launch(r: RacerState, up_speed: float, weight := 1.0) -> void:
 	r.grounded = false
+	r.weight = weight
+	r.rolled_off = -10.0
 	r.vertical_speed = up_speed
 	if not r.is_stunned():
 		r.set_state(RacerState.State.AIR)
@@ -414,34 +431,27 @@ func _fly(r: RacerState, dt: float) -> void:
 			if _ramp_under(r) == null and r.height < TrackFeature.RAMP_HEIGHT + 0.1:
 				r.left_ramp = time
 			_launch(r, 0.0) # Rolled off a ramp or a roof: just drop.
+			r.rolled_off = time
 		else:
 			r.height = ground
 			return
-	r.vertical_speed -= Tuning.num("gravity") * dt
+	r.vertical_speed -= Tuning.num("gravity") * r.weight * dt
 	r.height += r.vertical_speed * dt
 	if r.height > ground or r.vertical_speed > 0.0:
 		return
 	r.height = ground
-	if r.state == RacerState.State.SLAM:
-		_shockwave(r)
-		return
 	r.grounded = true
 	r.vertical_speed = 0.0
+	r.high_jump = false
+	var roof := _roof_under(r)
+	if r.state == RacerState.State.SLAM:
+		# Straight into a duck. The next jump can come right away.
+		r.set_state(RacerState.State.DUCK)
+		happened.emit(&"slam", r.id, roof.id if roof else -1)
+		return
 	if not r.is_stunned():
 		r.set_state(RacerState.State.DRIVE)
-	var roof := _roof_under(r)
 	happened.emit(&"land", r.id, roof.id if roof else -1)
-
-
-func _shockwave(r: RacerState) -> void:
-	happened.emit(&"slam", r.id, -1)
-	_launch(r, 4.5)
-	for o in racers:
-		if o != r and o.grounded and not o.is_stunned() and o.shield_time <= 0.0 \
-				and absf(o.track_distance - r.track_distance) < 6.0:
-			o.speed *= 0.8
-			_launch(o, 6.0)
-			happened.emit(&"popped", o.id, r.id)
 
 
 func _ground_height(r: RacerState) -> float:
@@ -564,7 +574,7 @@ func _touch_features(r: RacerState) -> void:
 		elif gap_to(f, r) > -0.2 and r.height < TrackFeature.CLEAR_HEIGHTS[f.kind]:
 			# (Only from the front: swapping lanes right after a row is safe.)
 			var can_duck := f.kind == TrackFeature.Kind.PIPE or f.kind == TrackFeature.Kind.SIGN
-			if can_duck and r.state == RacerState.State.DUCK:
+			if can_duck and (r.state == RacerState.State.DUCK or r.state == RacerState.State.SLAM):
 				continue
 			if not r.grounded and r.vertical_speed <= 0.0 and f.lands_on_top(r.height):
 				_stomp(r, f)
@@ -753,7 +763,8 @@ func attack(owner: int, target: int, kind: int) -> void:
 	a.target = target
 	a.from = racers[owner].track_distance
 	var gap := absf(racers[target].track_distance - a.from)
-	a.total = clampf(gap / ATTACK_METRES_PER_SECOND, 1.4, 2.6)
+	a.total = minf(ATTACK_BASE_TIME + gap / ATTACK_METRES_PER_SECOND, ATTACK_LONGEST)
+	a.window = minf(Tuning.num("dodge_window") * lerpf(0.75, 1.25, clampf(gap / 60.0, 0.0, 1.0)), a.total * 0.6)
 	a.time_left = a.total
 	attacks.append(a)
 	last_attack = a
@@ -768,7 +779,7 @@ func _run_attacks(dt: float) -> void:
 			if a.time_left <= 0.0:
 				attacks.erase(a)
 			continue
-		if not a.open and a.time_left <= Tuning.num("dodge_window"):
+		if not a.open and a.time_left <= a.window:
 			# Never unfair: it hangs back until you have a free lane to go to.
 			if a.waited < WAIT_FOR_ROOM and t.rocket_time <= 0.0 and not has_room(t):
 				a.waited += dt
@@ -853,15 +864,18 @@ func _meet(a: RacerState, b: RacerState) -> void:
 			happened.emit(&"punched", b.id, a.id)
 		return
 
-	# Head-bonk: falling onto a rival. The window reaches forward to be generous.
-	if not a.grounded and a.vertical_speed < 0.0 and b.grounded \
-			and gap > -1.6 and gap < 4.0 and drop > 0.2 and drop < 1.6 \
-			and not a.is_stunned():
-		_launch(a, 8.0) # A bounce, but no speed boost.
-		# Already dizzy (or safe)? Then it's just a hop over them.
-		var squished := _try_stun(b, RacerState.State.FLAT, CRASH_TIME)
-		happened.emit(&"head_bonk" if squished else &"hop", a.id, b.id)
-		return
+	# Coming down on a rival. The window reaches forward to be generous.
+	if not a.grounded and a.vertical_speed < 0.0 and not a.is_stunned() and gap > -1.6 and gap < 4.0:
+		if a.state == RacerState.State.SLAM:
+			if drop > -0.4 and drop < 1.8: # Swiped down on them: squashed!
+				_launch(a, HEAD_BOUNCE)
+				var squashed := _try_stun(b, RacerState.State.FLAT, CRASH_TIME)
+				happened.emit(&"head_bonk" if squashed else &"head_hop", a.id, b.id)
+			return
+		if b.grounded and drop > 0.2 and drop < 1.6:
+			_launch(a, HEAD_BOUNCE) # Just landed on their head: they only wobble.
+			happened.emit(&"head_hop", a.id, b.id)
+			return
 
 	if gap < 0.0 or gap >= KART_LENGTH or absf(drop) > 1.0 or a.is_stunned():
 		return

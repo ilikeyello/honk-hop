@@ -16,6 +16,7 @@ var lock_on: LockOn
 var warning: IncomingWarning
 var paint: PaintSplat
 var _lights: StartLights
+var _timers: PowerTimers
 var _hint: SwipeHint
 var _lines: SpeedLines
 var _card: PanelContainer
@@ -54,6 +55,12 @@ func _ready() -> void:
 	_build_top_bar()
 	_build_item_box()
 	_build_progress()
+	_timers = PowerTimers.new()
+	_timers.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_timers.offset_bottom = -30
+	_timers.offset_left = 14
+	_timers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_timers)
 	_stats = Label.new()
 	_stats.add_theme_font_size_override("font_size", 20)
 	_stats.add_theme_constant_override("outline_size", 8)
@@ -86,6 +93,7 @@ func reset() -> void:
 	_item_box.get_parent().visible = true
 	_hint.modulate.a = 1.0
 	_lights.clear()
+	_timers.clear()
 	_last_place = 0
 
 
@@ -101,6 +109,8 @@ func update_race(me: RacerState, spots: Array[float], colors: Array[Color], coin
 	_progress.colors = colors
 	var boosting := me.boost_time > 0.0
 	_show_item(me.item)
+	if not _over:
+		_timers.show_times(Items.running(me), get_process_delta_time())
 	_lines.strength = move_toward(_lines.strength, 1.0 if boosting or me.rocket_time > 0.0 else 0.0, 0.08)
 
 
@@ -147,6 +157,7 @@ func _beat(t: float) -> float:
 ## You crossed the line: clear the screen for the show.
 func end_race() -> void:
 	_over = true
+	_timers.clear()
 	lock_on.clear()
 	warning.clear()
 	paint.clear()

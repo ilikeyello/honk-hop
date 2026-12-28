@@ -30,6 +30,7 @@ var _squash := 1.0
 var _squash_speed := 0.0
 var _last_lane := 0.0
 var _roll := 0.0
+var _wobble := 0.0      # 1 right after somebody landed on this one, then fades.
 var _clock := 0.0
 
 
@@ -112,6 +113,12 @@ func kick(amount: float) -> void:
 	_squash_speed += amount
 
 
+## Somebody used this one as a trampoline.
+func wobble() -> void:
+	_wobble = 1.0
+	kick(-6.0)
+
+
 ## Lean into something and come straight back (curb or a failed shove).
 func nudge(dir: float) -> void:
 	_start_lane_tween()
@@ -122,7 +129,7 @@ func nudge(dir: float) -> void:
 func _hop_to(lane: int) -> void:
 	_lane_target = lane
 	_start_lane_tween()
-	_lane_tween.tween_property(self, "lane_visual", float(lane), 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_lane_tween.tween_property(self, "lane_visual", float(lane), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	kick(4.5)
 
 
@@ -166,7 +173,7 @@ func _crash_progress(s: RacerState) -> float:
 func _animate_rig(s: RacerState, dt: float) -> void:
 	var slide := (lane_visual - _last_lane) / maxf(dt, 0.001)
 	_last_lane = lane_visual
-	_lean = lerpf(_lean, clampf(slide * 0.07, -0.55, 0.55), 1.0 - exp(-18.0 * dt))
+	_lean = lerpf(_lean, clampf(slide * 0.06, -0.5, 0.5), 1.0 - exp(-24.0 * dt))
 	var pitch := 0.0
 	if not s.grounded and s.state != RacerState.State.SLAM:
 		pitch = clampf(s.vertical_speed * 0.035, -0.35, 0.4)
@@ -186,6 +193,10 @@ func _animate_rig(s: RacerState, dt: float) -> void:
 	var shiver := sin(_clock * 45.0) * (0.012 + 0.03 * _tuck + 0.015 * _rush)
 	_rig.rotation = Vector3(pitch, yaw, -_lean + shiver + roll)
 	_rig.position.y = absf(sin(_clock * 14.0)) * 0.04
+	if _wobble > 0.0:
+		_wobble = maxf(0.0, _wobble - dt * 1.5)
+		_rig.rotation.z += sin(_wobble * 24.0) * 0.3 * _wobble
+		_rig.rotation.x += cos(_wobble * 19.0) * 0.1 * _wobble
 	if s.effects & RacerState.Effect.SPRINGS:
 		_rig.position.y += 0.34
 	if s.effects & 1: # Barrel roll as the rocket starts and stops.

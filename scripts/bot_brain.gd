@@ -22,6 +22,8 @@ var _ramp_id := -1
 var _wants_launch := false ## Going for the timed jump on this ramp.
 var _start_at := -1.0
 var _blinded := false   ## Paint on the visor.
+var _jumping := -1      ## The obstacle it is jumping over right now.
+var _stomp := false     ## Jumped to squash somebody.
 var _dodge_id := -1     ## Attack it has already thought about.
 var _dodge_at := 0.0    ## Seconds before the hit when it moves. 0 = won't notice.
 
@@ -58,6 +60,8 @@ func think(sim: RaceSim, dt: float) -> void:
 	_wait -= dt
 	if _wait > 0.0:
 		return
+	if not me.grounded and _finish_jump(sim, me):
+		return
 	_time_ramp(sim, me)
 	if _run_on_roofs(sim, me) or _dodge(sim, me):
 		return
@@ -65,6 +69,36 @@ func think(sim: RaceSim, dt: float) -> void:
 	if _think_in <= 0.0:
 		_think_in = _rng.randf_range(0.25, 0.7)
 		_look_for_fun(sim, me)
+
+
+## In the air: swipe down onto a rival, or to be ready for the next obstacle.
+func _finish_jump(sim: RaceSim, me: RacerState) -> bool:
+	if me.state != RacerState.State.AIR or me.height < 0.5 or me.rocket_time > 0.0:
+		return false
+	if _stomp and me.vertical_speed < 2.0:
+		for o in sim.racers:
+			var gap := o.track_distance - me.track_distance
+			if o != me and o.lane_index == me.lane_index and gap > -1.0 and gap < 3.4:
+				_stomp = false
+				_send(sim, RaceSim.Command.DOWN)
+				return true
+	if me.height > 2.2 or _rng.randf() > _real_skill():
+		return false
+	var next: TrackFeature = _threats(sim, me).get(me.lane_index)
+	if next == null or next.has_roof() or next.id == _jumping:
+		return false
+	var front := sim.front_gap(next, me)
+	var g := Tuning.num("gravity") * me.weight
+	var landing := (me.vertical_speed + sqrt(me.vertical_speed * me.vertical_speed + 2.0 * g * me.height)) / g
+	var there := maxf(front, 0.0) / maxf(me.speed - next.speed, 5.0)
+	var height := me.height + me.vertical_speed * there - 0.5 * g * there * there
+	if height > TrackFeature.CLEAR_HEIGHTS[next.kind] + 0.1:
+		return false # Already flying over it.
+	var enough := 1.0 if next.solve() == TrackFeature.Solve.DUCK or next.solve() == TrackFeature.Solve.EITHER else me.speed * 0.24
+	if front > enough and there < landing + 0.3:
+		_send(sim, RaceSim.Command.DOWN)
+		return true
+	return false
 
 
 func _plan_start(sim: RaceSim) -> void:
@@ -127,7 +161,8 @@ func _dodge(sim: RaceSim, me: RacerState) -> bool:
 	if best != me.lane_index:
 		_send(sim, RaceSim.Command.LEFT if best < me.lane_index else RaceSim.Command.RIGHT)
 		return true
-	if not me.grounded or me.state == RacerState.State.DUCK or me.height > 1.0:
+	var ducked := me.state == RacerState.State.DUCK and mine.solve() != TrackFeature.Solve.JUMP # You can jump right out of a duck.
+	if not me.grounded or ducked or me.height > 1.0:
 		return true
 	var closing: float = me.speed - mine.speed
 	if mine.kind == TrackFeature.Kind.BARREL:
@@ -135,6 +170,7 @@ func _dodge(sim: RaceSim, me: RacerState) -> bool:
 	if sim.front_gap(mine, me) / maxf(closing, 5.0) < 0.27 + _late:
 		match mine.solve():
 			TrackFeature.Solve.JUMP:
+				_jumping = mine.id
 				_send(sim, RaceSim.Command.UP)
 			TrackFeature.Solve.DUCK, TrackFeature.Solve.EITHER:
 				_send(sim, RaceSim.Command.DOWN)
@@ -210,7 +246,7 @@ func _dodge_attack(sim: RaceSim, me: RacerState) -> void:
 			continue
 		if a.id != _dodge_id:
 			_dodge_id = a.id
-			_dodge_at = _rng.randf_range(0.12, 0.32) if _rng.randf() < _real_skill() * 0.45 else 0.0
+			_dodge_at = a.window * _rng.randf_range(0.3, 0.8) if _rng.randf() < _real_skill() * 0.45 else 0.0
 		if a.open and not a.dodged and a.time_left < _dodge_at:
 			for dir: int in [-1, 1]:
 				if sim.can_swap(me, dir):
@@ -251,7 +287,8 @@ func _look_for_fun(sim: RaceSim, me: RacerState) -> void:
 		var side := o.lane_index - me.lane_index
 		if side == 0 and gap > 1.5 and gap < 5.0 and (me.boost_time > 0.0 or _rng.randf() < mischief):
 			if _rng.randf() < mischief:
-				_send(sim, RaceSim.Command.UP) # Jump on their head!
+				_stomp = _rng.randf() < _real_skill() * 0.7 # Jump, then slam down on them.
+				_send(sim, RaceSim.Command.UP)
 			else:
 				_hop_towards(sim, me, 0 if me.lane_index != 0 else (1 if _rng.randf() < 0.5 else -1))
 			return

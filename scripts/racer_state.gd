@@ -46,8 +46,10 @@ var last_swap := -10.0           ## Race time of the last lane change (that dodg
 var close_call := -1.0           ## Set when you dodge something at the very last moment.
 var safe_time := 0.0             ## Can't be bonked again while above zero.
 var bump_cooldown := 0.0
-var queued_command := -1
-var queued_time := 0.0
+var swipes: Array = []           ## Waiting moves: [command, race time it's forgotten].
+var weight := 1.0                ## Heavier = falls faster (plain jumps).
+var rolled_off := -10.0          ## Race time when you rolled off a roof.
+var high_jump := false           ## In the air from a spring jump.
 var touched := {}                ## Feature id -> race time, stops double hits.
 var finish_time := -1.0
 var place := 1
