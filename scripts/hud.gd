@@ -8,6 +8,7 @@ signal play_again
 signal menu_pressed
 signal powers_pressed
 signal challenges_pressed
+signal leave_pressed ## Leaving in the middle of an online race.
 signal pause_pressed
 
 var _root: Control
@@ -25,6 +26,8 @@ var _card: Control
 var _card_top: Control
 var _card_goals: Button
 var _card_home: Control # Goes back to the match page after a private game.
+var _card_again: Button
+var _leave_card: Control
 var _card_cup: Glyph
 var _card_place: Label
 var _card_time: Label
@@ -174,7 +177,7 @@ func end_race() -> void:
 
 
 ## The end screen. A private game (`just_fun`) gives no coins and no XP.
-func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun := false) -> void:
+func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun := false, party := false) -> void:
 	var medal: Color = [Palette.YELLOW, Color("d5dbe6"), Color("e0935a")][place - 1] if place <= 3 else Palette.PURPLE.lightened(0.35)
 	_card_cup.color = medal
 	_card_cup.queue_redraw()
@@ -187,12 +190,39 @@ func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun :
 	var done := 0 if just_fun else Challenges.ready_count()
 	_card_goals.visible = done > 0
 	_card_goals.text = "Challenge done!" if done == 1 else "%d challenges done!" % done
-	_card_home.get_child(1).text = "Match" if just_fun else "Home"
-	(_card_home.get_child(0).get_child(0) as TextureRect).texture = UiKit.icon_of("private" if just_fun else "home")
+	_card_home.get_child(1).text = "Match" if just_fun and not party else "Home"
+	(_card_home.get_child(0).get_child(0) as TextureRect).texture = UiKit.icon_of("private" if just_fun and not party else "home")
+	_card_again.text = "BACK TO\nPARTY" if party else "RACE\nAGAIN"
+	_card_again.add_theme_font_size_override("font_size", 40 if party else 50)
+	hide_leave()
 	_card_level.fill(old_xp, SaveData.xp, 1.6)
 	end_race()
 	_lines.strength = 0.0
 	_bounce(_card_top, 0.4)
+
+
+## Online the race can't stop for you. So this only asks if you want to leave.
+func ask_leave() -> void:
+	if _leave_card:
+		hide_leave()
+		return
+	_leave_card = UiKit.card(Palette.PURPLE, 16)
+	_leave_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_leave_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_leave_card.offset_top = 110
+	_root.add_child(_leave_card)
+	var row := UiKit.row(10)
+	_leave_card.add_child(row)
+	for b: Array in [["Keep racing", UiKit.GREEN, hide_leave], ["Leave", Palette.RED, leave_pressed.emit]]:
+		var button := UiKit.button(b[0], 26, b[1], b[2])
+		button.custom_minimum_size.y = 74
+		row.add_child(button)
+
+
+func hide_leave() -> void:
+	if _leave_card:
+		_leave_card.queue_free()
+		_leave_card = null
 
 
 # --- Building ---------------------------------------------------------------------
@@ -330,6 +360,7 @@ func _build_card() -> void:
 	buttons.add_child(_card_home)
 	var again := UiKit.button("RACE\nAGAIN", 50, UiKit.GREEN, play_again.emit, 9.0)
 	again.add_theme_constant_override("line_spacing", -14)
+	_card_again = again
 	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(again)
 	buttons.add_child(_round_button("powerups", "Power-ups", Palette.ORANGE, powers_pressed.emit))

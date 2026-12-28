@@ -18,13 +18,14 @@ enum Page { HOME, GARAGE, SHOP, POWERS, COINS, FRIENDS, PRIVATE, RANKS, CHALLENG
 const TABS := { "body": "Body", "wheels": "Wheels", "paint": "Paint", "driver": "Driver", "style": "Style" }
 ## The tabs at the bottom: page, words, picture.
 const NAV: Array = [[Page.SHOP, "Toolbox", "toolbox"], [Page.GARAGE, "Garage", "garage"], [Page.HOME, "Home", "home"], [Page.POWERS, "Power-ups", "powerups"], [Page.COINS, "Coins", "coins"]]
-const TITLES := { Page.GARAGE: "Garage", Page.SHOP: "Mystery Toolbox", Page.POWERS: "Power-ups", Page.COINS: "Coin Store", Page.FRIENDS: "Friends", Page.PRIVATE: "Private Match", Page.CHALLENGES: "Challenges", Page.RANKS: "Leaderboard", Page.SETTINGS: "Settings" }
+const TITLES := { Page.GARAGE: "Garage", Page.SHOP: "Mystery Toolbox", Page.POWERS: "Power-ups", Page.COINS: "Coin Store", Page.FRIENDS: "Friends", Page.PRIVATE: "Party", Page.CHALLENGES: "Challenges", Page.RANKS: "Leaderboard", Page.SETTINGS: "Settings" }
 const NAV_HEIGHT := 122.0
 
 var page := Page.HOME
 var open_toolbox: Callable: ## stage.open_toolbox, set by game.gd.
 	set(what): _shop.open_toolbox = what
 var friends := Friends.new()
+var party := Party.new()
 
 var _all: Control # Everything, full screen.
 var _root: MarginContainer
@@ -46,6 +47,7 @@ var _challenge_badge: Control # XP to collect.
 var _gift: Button
 var _gift_time: Label
 var _popup: Control
+var _oops := ""
 var _clock := 0.0
 
 # Garage
@@ -58,6 +60,8 @@ var _shown := {} # The item on the info card.
 
 
 func _ready() -> void:
+	add_child(party)
+	friends.party = party
 	add_child(friends)
 	_all = Control.new()
 	_all.theme = UiTheme.get_theme()
@@ -91,8 +95,19 @@ func _ready() -> void:
 	_fit()
 	get_viewport().size_changed.connect(_fit)
 	friends.changed.connect(_friends_changed)
+	party.changed.connect(_party_changed)
+	party.failed.connect(_party_failed)
 	friends.host_started.connect(_pages[Page.PRIVATE].launch)
 	go_to(Page.HOME)
+	_open_invitation()
+
+
+## Opened with a link from a friend? Join their party.
+func _open_invitation() -> void:
+	var code := (party.wire as WebWire).invited() if party.wire is WebWire else ""
+	if code.length() == Party.CODE_LENGTH:
+		await get_tree().create_timer(0.5).timeout
+		join_party(code)
 
 
 func go_to(where: Page) -> void:
@@ -184,6 +199,55 @@ func _friends_changed() -> void:
 	_friends_badge.visible = friends.invitations() > 0
 	if page in [Page.FRIENDS, Page.PRIVATE]:
 		_pages[page].refresh()
+
+
+# Party with a code.
+
+func _type_code() -> void:
+	sound.emit(&"tick", 1.0)
+	if not party.can_play():
+		say("Browser only", "Racing with friends works in the browser version for now.", "friends")
+		return
+	var pad := CodePad.new()
+	pad.typed.connect(join_party)
+	ask(pad, "", "", [["Cancel", Palette.BLENDER["Metal"], Callable()]])
+
+
+func join_party(code: String) -> void:
+	party.join(code)
+	ask(UiKit.picture("friends", 150), "Joining...", "Party %s" % code, [["Cancel", Palette.RED, party.leave]])
+
+
+func _party_changed() -> void:
+	if party.is_on() != friends.in_match and party.mode != Party.Mode.OPENING and party.mode != Party.Mode.JOINING:
+		friends.in_match = party.is_on()
+		if party.mode == Party.Mode.GUEST: # We're in!
+			close_popup()
+			sound.emit(&"fanfare", 1.0)
+			go_to(Page.PRIVATE)
+			return
+	_friends_changed()
+
+
+func _party_failed(why: String) -> void:
+	_oops = Party.WHY[why]
+	if visible:
+		show_oops()
+
+
+## Something went wrong with the party, maybe while you were racing.
+func show_oops() -> void:
+	if _oops != "":
+		sound.emit(&"womp", 1.0)
+		say("Oops!", _oops, "friends")
+		_oops = ""
+
+
+func _share(code: String) -> void:
+	sound.emit(&"tick", 1.2)
+	var how: String = (party.wire as WebWire).share(code) if party.wire is WebWire else ""
+	if how != "shared":
+		say("Party %s" % code, "The link is copied! Send it to your friend. Or tell them the code." if how == "copied" else "Tell your friend this code.", "friends")
 
 
 ## Tapped somebody in the list: what do you want to do?
@@ -485,7 +549,7 @@ func _build_pages(col: Control) -> void:
 	coins.soon.connect(_soon)
 	var people := PageFriends.new()
 	people.friends = friends
-	people.soon.connect(_soon)
+	people.code_pressed.connect(_type_code)
 	people.picked.connect(_show_friend)
 	people.match_pressed.connect(func() -> void:
 		friends.open_match()
@@ -493,7 +557,12 @@ func _build_pages(col: Control) -> void:
 	var private := PagePrivate.new()
 	private.friends = friends
 	private.start.connect(private_pressed.emit)
-	private.invite_pressed.connect(go_to.bind(Page.FRIENDS))
+	private.invite_pressed.connect(func() -> void:
+		if party.is_on():
+			_share(party.code)
+		else:
+			go_to(Page.FRIENDS))
+	private.shared.connect(_share)
 	private.left.connect(func() -> void:
 		friends.leave()
 		go_to(Page.FRIENDS))

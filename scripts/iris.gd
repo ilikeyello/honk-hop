@@ -36,6 +36,13 @@ func wipe(change: Callable) -> void:
 	t.tween_callback(func() -> void: _sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE)
 
 
+## The same, but waits its turn. For things that really have to happen.
+func wipe_soon(change: Callable) -> void:
+	while busy():
+		await get_tree().process_frame
+	wipe(change)
+
+
 func _draw_circle() -> void:
 	if _open >= 1.0:
 		return

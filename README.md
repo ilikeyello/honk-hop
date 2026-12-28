@@ -31,9 +31,17 @@ Easy things to change:
 - `scripts/powers.gd`: power-up prices and upgrades
 - `scripts/challenges.gd`: daily, weekly and main challenges, and their XP
 
+## Racing with friends
+
+Works in the browser version. Friends > Create party gives a 5-number code. Friends type it in (Join party) or open the shared link.
+
+- `scripts/party.gd`: who's in the party. `scripts/online_race.gd`: what the phones tell each other in a race.
+- `tools/web/party.js`: connects the browsers. The free public PeerJS server introduces them, then they talk directly. There's no server of our own.
+- Every phone drives its own racer, so moves are instant. The host also drives the bots.
+
 ## Not real yet
 
-- The friends in the list are practice ones, and private matches are against bots. Online play needs a server.
+- There's no friends list. That needs a server.
 - The coin store shows prices, but nothing can be bought.
 
 ## Branches

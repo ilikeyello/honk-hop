@@ -105,4 +105,4 @@ static func styles_of(driver: String) -> Array:
 ## Everything needed to draw one racer. `style` can be "" (the driver's normal look).
 static func look(body: String, wheels: String, paint: String, driver: String, style := "") -> Dictionary:
 	var color := find(paint)
-	return { "car": body, "wheels": wheels, "driver": driver, "style": style, "Paint": color.Paint, "Trim": color.Trim }
+	return { "car": body, "wheels": wheels, "driver": driver, "style": style, "paint": paint, "Paint": color.Paint, "Trim": color.Trim }

@@ -34,13 +34,16 @@ const SWITCHES := {
 	"items_on": ["Power-ups *", true],
 	"bot_items": ["Bots use power-ups", true],
 	"same_track": ["Same track every race *", false],
-	"demo_friends": ["Practice friends", true],
+	"demo_friends": ["Practice friends", false],
 	"free_coins": ["Unlimited coins", false],
 	"show_stats": ["Show numbers on screen", false],
 }
 
 ## -1 means "all / random".
 const PICKS := { "only_obstacle": -1, "only_item": -1 }
+
+## These are only about you. Everything else has to be the same for a whole party.
+const PERSONAL: Array[String] = ["no_crash", "autopilot", "demo_friends", "free_coins", "show_stats", "game_speed", "camera_height", "camera_back", "camera_fov"]
 
 ## Rules of a private game. They win from the values below while it lasts.
 static var rules := {}
@@ -57,7 +60,16 @@ static func on(key: String) -> bool:
 
 
 static func pick(key: String) -> int:
-	return _all()[key]
+	return rules.get(key, _all()[key])
+
+
+## Every setting a party has to share.
+static func shared() -> Dictionary:
+	var out := {}
+	for key: String in _all():
+		if key not in PERSONAL:
+			out[key] = _values[key]
+	return out
 
 
 static func put(key: String, value: Variant) -> void:

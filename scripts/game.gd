@@ -35,6 +35,9 @@ var _iris: Iris
 var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
+var _online: OnlineRace # Racing with real players.
+var _next_online: OnlineRace
+var _held := -1.0 # Seconds we've been waiting for everybody. -1 = not waiting.
 var _guests: Array[Dictionary] = [] # What the friends in a private match look like.
 var _earned := 0     # Coins from this race.
 var _crashed := false # Did you crash in this race?
@@ -67,18 +70,36 @@ func _ready() -> void:
 	add_child(_stage)
 	_iris = Iris.new()
 	add_child(_iris)
-	_hud.play_again.connect(func() -> void: _iris.wipe(start_race))
-	_hud.menu_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.PRIVATE if is_private() else Menu.Page.HOME)))
+	_hud.play_again.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.PRIVATE) if _menu.party.is_on() else start_race))
+	_hud.menu_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.PRIVATE if is_private() and not _menu.party.is_on() else Menu.Page.HOME)))
 	_hud.powers_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.POWERS)))
 	_hud.challenges_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.CHALLENGES)))
-	_hud.pause_pressed.connect(func() -> void: _debug.open(true))
+	_hud.pause_pressed.connect(func() -> void:
+		if _online:
+			_hud.ask_leave()
+		else:
+			_debug.open(true))
+	_hud.leave_pressed.connect(func() -> void:
+		_menu.friends.leave()
+		_iris.wipe(open_menu))
 	_menu = Menu.new()
 	add_child(_menu)
-	_menu.play_pressed.connect(func() -> void: _iris.wipe(start_race))
+	_menu.play_pressed.connect(func() -> void: _iris.wipe(func() -> void:
+		_stop_online()
+		Tuning.rules = {}
+		start_race()))
 	_menu.private_pressed.connect(func(rules: Dictionary, looks: Array[Dictionary]) -> void:
+		if not _menu.party.others.is_empty(): # Real people!
+			var all := Tuning.shared()
+			all.merge(rules, true)
+			_menu.party.begin(all, rules.racers)
+			return
+		_stop_online()
 		Tuning.rules = rules
 		_guests = looks
 		_iris.wipe(start_race))
+	_menu.party.race_wanted.connect(_party_race)
+	_menu.party.go.connect(func() -> void: _held = -1.0)
 	_menu.settings_changed.connect(_use_settings)
 	_menu.debug_pressed.connect(func() -> void: _debug.open(false))
 	_menu.look_changed.connect(_stage.show_home)
@@ -127,7 +148,11 @@ func is_private() -> bool:
 
 ## Start page: your driver next to the car.
 func open_menu(page := Menu.Page.HOME) -> void:
-	Tuning.rules = {}
+	if _online and not _online.needs_me():
+		_stop_online()
+	if _online == null: # Or else the race still goes on for somebody.
+		Tuning.rules = {}
+	_menu.party.back()
 	in_menu = true
 	on_podium = false
 	_track.build(Tuning.num("race_length")) # Ready before you press Play.
@@ -135,6 +160,55 @@ func open_menu(page := Menu.Page.HOME) -> void:
 	_hud.visible = false
 	_show_road(false)
 	_menu.go_to(page)
+	_menu.show_oops()
+
+
+# --- Racing with real players -------------------------------------------------------
+
+## The host started a race. Build it, then wait for everybody.
+func _party_race(info: Dictionary) -> void:
+	info = JSON.parse_string(JSON.stringify(info)) # The same numbers for host and guests.
+	var race := OnlineRace.make(info, sim, _menu.party)
+	if race == null:
+		_menu.friends.leave()
+		return
+	if _debug.visible:
+		_debug.close()
+	_menu.close_popup()
+	_iris.wipe_soon(func() -> void:
+		if not _menu.party.is_on(): # Over already.
+			return
+		_stop_online()
+		Tuning.rules = OnlineRace.check_rules(info.get("rules"))
+		_next_online = race
+		start_race()
+		_menu.party.set_up())
+
+
+func _stop_online() -> void:
+	if _online:
+		_online.end()
+		_online = null
+	_held = -1.0
+
+
+## We're done, but somebody else is still racing against our bots.
+func _keep_going(dt: float) -> void:
+	if not _online.needs_me():
+		_stop_online()
+		if in_menu:
+			Tuning.rules = {}
+		return
+	for bot in _bots:
+		bot.think(sim, dt)
+	sim.step(dt)
+	_online.tick()
+
+
+## Somebody left the race: a bot takes the wheel.
+func _bot_for(id: int) -> void:
+	_bots.append(BotBrain.new(id, 0.85, 0.3, 1.0, id))
+	_karts[id].name_tag("")
 
 
 func _show_menu_page(page: Menu.Page) -> void:
@@ -145,6 +219,8 @@ func _show_menu_page(page: Menu.Page) -> void:
 
 
 func start_race() -> void:
+	_online = _next_online
+	_next_online = null
 	in_menu = false
 	on_podium = false
 	_menu.visible = false
@@ -167,7 +243,8 @@ func show_podium() -> void:
 	_stage.show_podium(looks, mine)
 	var old_xp := SaveData.xp
 	if is_private():
-		_hud.show_finish(mine + 1, sim.racers[0].finish_time, 0, old_xp, true)
+		_hud.show_finish(mine + 1, sim.racers[0].finish_time, 0, old_xp, true, _menu.party.is_on())
+		_menu.party.back()
 	else:
 		_earned += SaveData.earn(SaveData.PLACE_COINS[mini(mine, 5)] if looks.size() > 1 else 5)
 		SaveData.add_race_xp(looks.size() - 1 - mine, _clean_rows)
@@ -210,12 +287,16 @@ func _wear(id: int, look: Dictionary) -> void:
 
 func _new_race() -> void:
 	_track.build(Tuning.num("race_length"))
-	var s := 7 if Tuning.on("same_track") else randi()
+	var s := _online.race_seed if _online else 7 if Tuning.on("same_track") else randi()
 	var course := CourseLayout.make(_track.length, s)
 	_track.show_course(course)
 	_coins.place(_track, [] as Array[TrackFeature] if is_private() else course)
-	var count := clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
-	sim.setup(NAMES.slice(0, count), course, _track.length, s)
+	var count := _online.looks.size() if _online else clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
+	sim.setup(NAMES.slice(0, count), course, _track.length, s, _online.spots if _online else [])
+	if _online:
+		_online.begin()
+		_online.took_over.connect(_bot_for)
+		_held = 0.0
 	for model: Node3D in _flying.values():
 		model.queue_free()
 	_flying.clear()
@@ -227,12 +308,21 @@ func _new_race() -> void:
 	_bots.clear()
 	const BOT_STYLES: Array = [[0.80, 0.45, 0.985], [0.90, 0.20, 1.0], [0.85, 0.35, 0.99], [0.76, 0.5, 0.98], [0.88, 0.3, 0.995]]
 	for i in range(1, count):
+		if _online and not _online.is_mine(i):
+			continue
 		var style: Array = BOT_STYLES[i - 1]
 		_bots.append(BotBrain.new(i, style[0], style[1], style[2], s + i))
 	_wear_my_look()
 	var looks := SaveData.bot_looks(MAX_RACERS - 1)
 	for i in MAX_RACERS:
 		_karts[i].visible = i < count
+		_karts[i].name_tag(_online.names[i] if _online and i > 0 and i < count else "")
+		if _online:
+			if i < count:
+				_wear(i, _online.looks[i])
+				_karts[i].reset(sim.racers[i])
+				sim.racers[i].perks = Perks.of(_looks[i]) # No upgrades: the same for everybody.
+			continue
 		if i > 0:
 			_wear(i, _guests[i - 1] if is_private() and i <= _guests.size() else looks[i - 1])
 		if i < count:
@@ -270,6 +360,15 @@ func _attack_me() -> void:
 func _physics_process(dt: float) -> void:
 	Engine.time_scale = 1.0 if in_menu or on_podium else Tuning.num("game_speed")
 	if in_menu or on_podium:
+		if _online:
+			_keep_going(dt)
+		return
+	if _held >= 0.0:
+		_held += dt
+		if _held > 25.0: # Something went wrong.
+			_menu.friends.leave()
+			_held = -1.0
+			_iris.wipe(open_menu)
 		return
 	for bot in _bots:
 		bot.think(sim, dt)
@@ -277,6 +376,8 @@ func _physics_process(dt: float) -> void:
 		_autopilot.think(sim, dt)
 	var was_running := sim.running
 	sim.step(dt)
+	if _online:
+		_online.tick()
 	_crashed = _crashed or sim.racers[0].state == RacerState.State.FLAT
 	_show_countdown(was_running)
 
@@ -468,7 +569,7 @@ func _on_coin(at: Vector3, worth: int) -> void:
 
 
 func _on_player_command(cmd: RaceSim.Command) -> void:
-	if not in_menu and not Tuning.on("autopilot"):
+	if not in_menu and _held < 0.0 and not Tuning.on("autopilot"):
 		sim.command(0, cmd)
 
 
@@ -483,6 +584,8 @@ func _loudness(id: int) -> float:
 
 
 func _on_happened(event: StringName, id: int, other: int) -> void:
+	if in_menu or on_podium: # The race goes on without us, for somebody else.
+		return
 	var kart := _karts[id]
 	var at := kart.global_position + Vector3.UP * 0.6
 	var loud := _loudness(id)

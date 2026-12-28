@@ -6,6 +6,7 @@ extends VBoxContainer
 signal start(rules: Dictionary, looks: Array[Dictionary]) ## Tuning values for this match, and what your friends look like.
 signal invite_pressed
 signal left
+signal shared(code: String)
 
 ## Name -> [Tuning key, [[words, value], ...], which one to start with]
 const RULES := {
@@ -25,12 +26,16 @@ var _count: Label
 var _seats: HBoxContainer
 var _go: Button
 var _note: Label
+var _code_card: PanelContainer
 
 
 func _init() -> void:
 	add_theme_constant_override("separation", 10)
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var list := UiKit.scroll_into(self, 10)
+
+	_code_card = UiKit.card(Palette.ORANGE, 12)
+	list.add_child(_code_card)
 
 	var who := UiKit.card(Palette.PURPLE, 12)
 	list.add_child(who)
@@ -68,7 +73,13 @@ func _init() -> void:
 func refresh() -> void:
 	var members := friends.members()
 	var guest := friends.host != null
+	var party := friends.party
+	_show_code(party)
+	if party.mode == Party.Mode.GUEST:
+		for rule: String in RULES: # The host's choices.
+			_chosen[rule] = clampi(int(party.chosen.get(rule, _chosen[rule])), 0, RULES[rule][1].size() - 1)
 	_chosen["Racers"] = maxi(_chosen["Racers"], members.size() - 1) # Room for everyone.
+	party.choose(_chosen)
 	for rule: String in RULES:
 		_values[rule].text = RULES[rule][1][_chosen[rule]][0]
 	for b in _arrows:
@@ -91,12 +102,49 @@ func refresh() -> void:
 		_seats.add_child(seat)
 	for i in racers - seats.size():
 		_seats.add_child(_seat({}, "Bot", Palette.CREAM) if guest else _free_seat())
-	if guest:
+	var racing := party.waits_for()
+	UiTheme.tint(_go, Palette.BLENDER["Metal"] if racing or party.mode == Party.Mode.GUEST else UiKit.GREEN, 10)
+	if party.mode == Party.Mode.GUEST:
+		_go.text = "Waiting..."
+		_note.text = "%s picks the rules and starts the race. Get ready!" % friends.host.name
+	elif racing:
+		_go.text = "Wait..."
+		_note.text = "%s is still racing." % racing.name
+	elif guest:
 		_go.text = "Waiting..." if friends.waiting_for_host() else "READY!"
 		_note.text = "It's %s's match, so %s picks the rules." % [friends.host.name, friends.host.name]
 	else:
 		_go.text = "START"
 		_note.text = "Just for fun: no coins, XP or rankings."
+
+
+## The party code and a button to send it.
+func _show_code(party: Party) -> void:
+	UiKit.clear(_code_card)
+	var row := UiKit.row(10)
+	_code_card.add_child(row)
+	var col := UiKit.column(0)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(col)
+	match party.mode:
+		Party.Mode.HOST, Party.Mode.GUEST:
+			col.add_child(UiKit.text("Party code", 22))
+			col.add_child(UiKit.text(" ".join(party.code.split("")), 46, Palette.YELLOW))
+			var send := UiKit.button("Share", 28, UiKit.GREEN, func() -> void: shared.emit(party.code))
+			send.custom_minimum_size = Vector2(140, 80)
+			send.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(send)
+		Party.Mode.OPENING, Party.Mode.JOINING:
+			col.add_child(UiKit.text("Getting a party code...", 26))
+		_:
+			if party.can_play():
+				col.add_child(UiKit.text("No connection", 26))
+				var again := UiKit.button("Try again", 24, UiKit.GREEN, party.open)
+				again.custom_minimum_size = Vector2(150, 64)
+				row.add_child(again)
+			else:
+				col.add_child(UiKit.text("To race with friends, play the browser version. Here you race against bots.", 21, Palette.WHITE, true))
 
 
 func rules() -> Dictionary:
@@ -114,7 +162,9 @@ func launch() -> void:
 
 
 func _press_go() -> void:
-	if friends.host:
+	if friends.party.mode == Party.Mode.GUEST or friends.party.waits_for():
+		UiKit.shake(_go)
+	elif friends.host:
 		friends.ready_up()
 	else:
 		launch()
@@ -141,7 +191,7 @@ func _free_seat() -> Control:
 	b.custom_minimum_size = Vector2(68, 68)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.add_child(b)
-	var words := UiKit.text("Invite", 18, Palette.CREAM)
+	var words := UiKit.text("Share", 18, Palette.CREAM)
 	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(words)
 	return col

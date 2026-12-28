@@ -4,7 +4,7 @@ extends VBoxContainer
 
 signal picked(friend: Friends.Friend)
 signal match_pressed
-signal soon(words: String)
+signal code_pressed
 
 const STATE_WORDS := { Friends.State.ONLINE: "Online", Friends.State.RACING: "In a race", Friends.State.OFFLINE: "Offline" }
 const STATE_COLORS := { Friends.State.ONLINE: Color("6fe04a"), Friends.State.RACING: Color("ffd23f"), Friends.State.OFFLINE: Color("9a96ad") }
@@ -21,16 +21,17 @@ func _init() -> void:
 	_list = UiKit.scroll_into(self, 10)
 	var row := UiKit.row(10)
 	add_child(row)
-	var add := UiKit.button("Add", 30, Palette.TEAL, func() -> void: soon.emit("Adding friends comes with online play."))
-	add.custom_minimum_size = Vector2(130, 88)
-	row.add_child(add)
+	var join := UiKit.button("Join party", 30, Palette.TEAL, code_pressed.emit)
+	join.custom_minimum_size.y = 88
+	join.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(join)
 	_match = UiKit.button("", 30, UiKit.GREEN, match_pressed.emit)
 	_match.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_match)
 
 
 func refresh() -> void:
-	_match.text = "Back to match" if friends.in_match else "Private match"
+	_match.text = "Back to party" if friends.in_match else "Create party"
 	UiKit.clear(_list)
 	if friends.list.is_empty():
 		var empty := UiKit.card(UiKit.NAVY, 24)
@@ -38,7 +39,7 @@ func refresh() -> void:
 		var col := UiKit.column(8)
 		empty.add_child(col)
 		col.add_child(UiKit.picture("friends", 170))
-		var none := UiKit.text("No friends here yet. Adding them comes with online play.", 24, Palette.WHITE, true)
+		var none := UiKit.text("Race with a friend! Create a party and send them the code. Or tap Join party and type in theirs.", 25, Palette.WHITE, true)
 		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(none)
 		return
@@ -48,7 +49,7 @@ func refresh() -> void:
 	for f: Friends.Friend in sorted:
 		_list.add_child(_line(f))
 	if Tuning.on("demo_friends"):
-		var note := UiKit.text("Practice friends, just to try it out. Real ones come with online play.", 19, Palette.WHITE, true)
+		var note := UiKit.text("Practice friends, just to try the screens. For real friends, use a party code.", 19, Palette.WHITE, true)
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_list.add_child(note)
 

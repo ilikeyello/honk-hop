@@ -56,6 +56,12 @@ var touched := {}                ## Feature id -> race time, stops double hits.
 var finish_time := -1.0
 var place := 1
 
+# --- Online: somebody else's phone (or the host's bots) drives this one ------
+var remote := false
+var hold := 0.0                  ## We just did something to them. Wait for their answer.
+var off := 0.0                   ## Metres still to slide, to be exactly where they are.
+var seen_height := 0.0
+
 
 func set_state(new_state: State) -> void:
 	state = new_state
@@ -67,17 +73,31 @@ func is_stunned() -> bool:
 
 
 func to_packet() -> Array:
-	return [track_distance, lane_index, height, speed, state, item, effects]
+	return [snappedf(track_distance, 0.01), lane_index, snappedf(height, 0.01), snappedf(speed, 0.01), int(state), item, effects,
+		snappedf(vertical_speed, 0.01), int(grounded), snappedf(weight, 0.01), snappedf(state_time, 0.01), snappedf(stun_total, 0.01), snappedf(finish_time, 0.001)]
 
 
-func apply_packet(p: Array) -> void:
-	prev_distance = track_distance
-	prev_height = height
-	track_distance = p[0]
-	lane_index = p[1]
-	height = p[2]
-	speed = p[3]
-	if state != p[4]:
-		set_state(p[4])
-	item = p[5]
-	effects = p[6]
+## News about a remote racer. `late` = how old it is, in seconds.
+func apply_packet(p: Array, late := 0.0) -> void:
+	speed = clampf(p[3], 0.0, 80.0)
+	off = p[0] + speed * late - track_distance
+	if absf(off) > 12.0: # Way off: no point in sliding.
+		track_distance += off
+		off = 0.0
+	item = int(p[5])
+	effects = int(p[6])
+	finish_time = p[12]
+	var now := clampi(int(p[4]), 0, State.size() - 1) as State
+	if hold > 0.0 and now != State.SPIN and now != State.FLAT:
+		return # They don't know yet what we did to them.
+	hold = 0.0
+	lane_index = clampi(int(p[1]), -1, 1)
+	grounded = p[8] > 0
+	weight = p[9]
+	vertical_speed = p[7]
+	seen_height = maxf(0.0, p[2])
+	if is_stunned() and now != State.SPIN and now != State.FLAT:
+		safe_time = 1.0
+	state = now
+	state_time = p[10] + late
+	stun_total = maxf(0.1, p[11])

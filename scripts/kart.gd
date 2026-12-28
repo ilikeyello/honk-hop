@@ -22,6 +22,7 @@ var _wind: SpeedFx
 var _rush := 0.0        # 0..1, how hard the car is boosting.
 var _tuck := 0.0        # 0..1, how deep it sits in somebody's slipstream.
 var _shadow: MeshInstance3D
+var _tag: Label3D
 var _ghost: ShaderMaterial
 var _faded := 0.0      # 1 = see-through, because it's in front of your view.
 
@@ -73,6 +74,24 @@ func dress(look: Dictionary) -> void:
 	_faded = 0.01 # Makes the next fade() start clean with the new meshes.
 	for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
 		_wheels.append(_car.get_node(part))
+
+
+## A friend's name over their car. "" = no name.
+func name_tag(words: String) -> void:
+	if _tag == null:
+		_tag = Label3D.new()
+		_tag.font = UiTheme.big_font()
+		_tag.font_size = 64
+		_tag.outline_size = 22
+		_tag.outline_modulate = Palette.INK
+		_tag.modulate = Palette.YELLOW
+		_tag.pixel_size = 0.014
+		_tag.position.y = 3.7
+		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_tag.no_depth_test = true
+		add_child(_tag)
+	_tag.text = words
+	_tag.visible = words != ""
 
 
 ## Snap everything back for a new race.

@@ -2,10 +2,10 @@ class_name Friends
 extends Node
 ## Your friends, and the private match you're in.
 ##
-## THERE IS NO SERVER YET. The friends below are pretend ones, so all screens can
-## be tried out (Debug > "Practice friends" turns them off). When online play is
-## ready, only this file should have to change: fill `list` from the server, send
-## invite / accept / leave to it, and emit `changed` when something comes back.
+## Real people join with a code for now, see party.gd. THERE IS NO FRIENDS LIST ON
+## A SERVER YET. The friends in `list` are pretend ones, to try the screens out
+## (Debug > "Practice friends"). When there is one, fill `list` from it and send
+## invite / accept to it.
 
 signal changed
 signal host_started ## You're a guest, and the host pressed Start.
@@ -28,8 +28,11 @@ class Friend:
 
 
 var list: Array[Friend] = []
+var party: Party
 var in_match := false
-var host: Friend ## Whose match it is. null = yours.
+var host: Friend: ## Whose match it is. null = yours.
+	get: return party.host_member() if party and party.mode == Party.Mode.GUEST else _pretend_host
+var _pretend_host: Friend
 var _host_starts_in := 0.0
 
 
@@ -66,6 +69,9 @@ func invitations() -> int:
 ## Everybody in the match besides you: [asked or joined]. The host comes first.
 func members() -> Array[Friend]:
 	var out: Array[Friend] = []
+	if party and not party.others.is_empty(): # Real people! No pretend ones then.
+		out.assign(party.others)
+		return out
 	for f in list:
 		if f.seat != Seat.NONE:
 			if f == host:
@@ -81,6 +87,8 @@ func joined() -> Array[Friend]:
 
 func open_match() -> void:
 	in_match = true
+	if party.mode == Party.Mode.OFF:
+		party.open()
 
 
 ## Asks a friend to join. Opens a match if you don't have one.
@@ -98,7 +106,7 @@ func invite(f: Friend) -> void:
 func accept(f: Friend) -> void:
 	leave()
 	in_match = true
-	host = f
+	_pretend_host = f
 	f.asks_me = false
 	f.seat = Seat.JOINED
 	for other in list: # Somebody else is already there.
@@ -116,7 +124,9 @@ func decline(f: Friend) -> void:
 
 func leave() -> void:
 	in_match = false
-	host = null
+	_pretend_host = null
+	if party:
+		party.leave()
 	_host_starts_in = 0.0
 	for f in list:
 		f.seat = Seat.NONE

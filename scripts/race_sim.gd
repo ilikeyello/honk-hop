@@ -1,9 +1,17 @@
 class_name RaceSim
 extends RefCounted
 ## The whole race as plain numbers: no nodes, no physics bodies, fixed ticks.
-## Humans, bots and (later) remote players all go through command().
+## Humans and bots all go through command().
+##
+## Online, every phone runs this whole race, but only drives its own racer (the
+## host also drives the bots). So your own moves are always instant. The rest are
+## `remote`: they follow the news from their owner, see _follow(). Whoever does
+## something decides if it worked (landing on a head, a shove), except attacks:
+## there the target decides, because dodging is up to them.
 
 signal happened(event: StringName, racer: int, other: int)
+## Online only: something the other phones have to do too. See hear().
+signal tell(what: StringName, data: Array)
 
 enum Command { LEFT, RIGHT, UP, DOWN, USE }
 
@@ -103,7 +111,8 @@ class Attack:
 		return clampf(1.0 - time_left / total, 0.0, 1.0)
 
 
-func setup(names: Array[String], track_features: Array[TrackFeature], race_length: float, race_seed := 1) -> void:
+## `spots` = place on the starting grid for each racer. Leave it out to start last.
+func setup(names: Array[String], track_features: Array[TrackFeature], race_length: float, race_seed := 1, spots: Array = []) -> void:
 	features = track_features.duplicate()
 	attacks.clear()
 	_movers.clear()
@@ -132,7 +141,7 @@ func setup(names: Array[String], track_features: Array[TrackFeature], race_lengt
 		r.racer_name = names[i]
 		# Staggered grid, like a real race: every spot a bit further back, one
 		# lane over. You (racer 0) start last, so there's someone to chase.
-		var spot := names.size() - 1 if i == 0 else i - 1
+		var spot: int = spots[i] if i < spots.size() else names.size() - 1 if i == 0 else i - 1
 		r.lane_index = [-1, 1, 0][spot % 3]
 		r.track_distance = -4.0 - spot * GRID_GAP
 		r.prev_distance = r.track_distance
@@ -181,16 +190,6 @@ func command(id: int, cmd: Command) -> void:
 	r.swipes.append([cmd, time + REMEMBER])
 
 
-func snapshot() -> Array:
-	return racers.map(func(r: RacerState) -> Array: return r.to_packet())
-
-
-func apply_snapshot(data: Array) -> void:
-	for i in data.size():
-		racers[i].apply_packet(data[i])
-	_rank()
-
-
 ## 0 at the start line, 1 at the finish.
 func progress(r: RacerState) -> float:
 	return clampf(r.track_distance / length, 0.0, 1.0)
@@ -213,6 +212,9 @@ func step(dt: float) -> void:
 	_drive_traffic()
 	_wake_surprises(dt)
 	for r in racers:
+		if r.remote:
+			_follow(r, dt)
+			continue
 		_tick_timers(r, dt)
 		_run_swipes(r)
 		_drive(r, dt)
@@ -221,11 +223,13 @@ func step(dt: float) -> void:
 		_count_clean_rows(r)
 	for a in racers:
 		for b in racers:
-			if a != b:
+			if a != b and not (a.remote and b.remote):
 				_meet(a, b)
 	_update_drafts(dt)
 	_run_attacks(dt)
 	for r in racers:
+		if r.remote:
+			continue
 		r.effects = _effects_of(r)
 		if r.finish_time < 0.0 and r.track_distance >= length:
 			r.finish_time = time
@@ -244,6 +248,99 @@ func _effects_of(r: RacerState) -> int:
 	if r.paint_time > 0.0: on |= RacerState.Effect.PAINT
 	if r.boost_time > 0.0: on |= RacerState.Effect.BOOST
 	return on
+
+
+# --- Online -----------------------------------------------------------------
+
+## Somebody else drives this one: carry on the way they were going, and slide to
+## where they really are.
+func _follow(r: RacerState, dt: float) -> void:
+	r.state_time += dt
+	r.safe_time = maxf(0.0, r.safe_time - dt)
+	r.hold = maxf(0.0, r.hold - dt)
+	r.bump_cooldown = maxf(0.0, r.bump_cooldown - dt)
+	r.rocket_time = 1.0 if r.effects & RacerState.Effect.ROCKET else 0.0
+	r.shield_time = 1.0 if r.effects & RacerState.Effect.SHIELD else 0.0
+	r.boost_time = 1.0 if r.effects & RacerState.Effect.BOOST else 0.0
+	var slide := r.off * (1.0 - exp(-10.0 * dt))
+	r.off -= slide
+	r.track_distance += r.speed * dt + slide
+	if r.grounded or r.rocket_time > 0.0:
+		r.height = lerpf(r.height, r.seen_height, 1.0 - exp(-25.0 * dt))
+		return
+	r.vertical_speed -= Tuning.num("gravity") * r.weight * dt
+	r.seen_height = maxf(0.0, r.seen_height + r.vertical_speed * dt)
+	r.height = lerpf(r.height, r.seen_height, 1.0 - exp(-25.0 * dt))
+
+
+## Something another phone told us with tell(). Racer numbers are already ours.
+func hear(what: StringName, data: Array) -> void:
+	match what:
+		&"stun": # They hit us: [who, how, seconds]
+			var r := racers[data[0]]
+			if not r.remote:
+				_try_stun(r, RacerState.State.FLAT if data[1] == RacerState.State.FLAT else RacerState.State.SPIN, clampf(data[2], 0.1, 2.0))
+		&"push": # They shoved us: [who, lane, times our speed]
+			var r := racers[data[0]]
+			var lane := clampi(int(data[1]), -1, 1)
+			if not r.remote and r.finish_time < 0.0 and absi(lane - r.lane_index) <= 1 and vehicle_beside(r, lane) == null:
+				r.lane_index = lane
+				r.speed *= clampf(data[2], 0.5, 1.0)
+		&"attack": # [id, kind, owner, target, from, total, window]
+			var a := Attack.new()
+			a.id = int(data[0])
+			a.kind = clampi(int(data[1]), 0, Items.MODELS.size() - 1)
+			a.owner = data[2]
+			a.target = data[3]
+			a.from = data[4]
+			a.total = clampf(data[5], 0.2, 10.0)
+			a.window = clampf(data[6], 0.05, 5.0)
+			a.time_left = a.total
+			attacks.append(a)
+			last_attack = a
+			happened.emit(&"attack_start", a.target, a.id)
+		&"attack_end": # The target says how it ended: [id, hit?, dodged?, lane it went for]
+			for a: Attack in attacks.duplicate():
+				if a.id != int(data[0]):
+					continue
+				last_attack = a
+				a.dodged = data[2]
+				a.aim = int(data[3])
+				if not a.dodged:
+					attacks.erase(a)
+				if data[1] and a.kind == Items.Kind.HOOK:
+					_reel_in(a)
+		&"trap": # [id, lane, distance, height]
+			_lay_trap(int(data[0]), clampi(int(data[1]), -1, 1), data[2], data[3])
+		&"trap_gone":
+			for f: TrackFeature in features.duplicate():
+				if f.id == int(data[0]) and f.kind == TrackFeature.Kind.SPILL:
+					features.erase(f)
+					_near.erase(f)
+		&"knocked": # Something on the road got crashed into: [id, seconds]
+			for f in features:
+				if f.id == int(data[0]):
+					f.gone_until = time + clampf(data[1], 0.0, 5.0)
+
+
+## Moves somebody over. Their own phone has to do it too.
+func _push(r: RacerState, lane: int, slower := 1.0) -> void:
+	r.lane_index = lane
+	r.speed *= slower
+	if r.remote:
+		r.hold = 0.35
+		tell.emit(&"push", [r.id, lane, slower])
+
+
+func _gone_for(f: TrackFeature, seconds: float) -> void:
+	f.gone_until = time + seconds
+	tell.emit(&"knocked", [f.id, seconds])
+
+
+func _lay_trap(id: int, lane: int, distance: float, base: float) -> void:
+	var trap := TrackFeature.new(id, TrackFeature.Kind.SPILL, lane, distance, -1, base)
+	features.append(trap)
+	_near.append(trap)
 
 
 # --- Movement ---------------------------------------------------------------
@@ -354,8 +451,7 @@ func _change_lane(r: RacerState, dir: int) -> void:
 		if r.ram_time > 0.0 and _try_stun(rival, RacerState.State.SPIN, SPIN_TIME):
 			happened.emit(&"rammed", rival.id, r.id)
 		if absi(beyond) <= 1 and _racer_beside(rival, beyond) == null and vehicle_beside(rival, beyond) == null:
-			rival.lane_index = beyond
-			rival.speed *= 0.86
+			_push(rival, beyond, 0.86)
 			happened.emit(&"shove", r.id, rival.id)
 		else:
 			r.speed *= 0.95
@@ -589,7 +685,7 @@ func _touch_features(r: RacerState) -> void:
 func _stomp(r: RacerState, f: TrackFeature) -> void:
 	r.touched[f.id] = time
 	if f.kind == TrackFeature.Kind.BOXES:
-		f.gone_until = time + 4.0
+		_gone_for(f, 4.0)
 		happened.emit(&"smash", r.id, f.id)
 	_launch(r, STOMP_BOUNCE)
 	happened.emit(&"stomp", r.id, f.id)
@@ -633,15 +729,16 @@ func _touch_hazard(r: RacerState, f: TrackFeature) -> void:
 				happened.emit(&"slip", r.id, f.id)
 			features.erase(f)
 			_near.erase(f)
+			tell.emit(&"trap_gone", [f.id])
 			happened.emit(&"trap_gone", r.id, f.id)
 		TrackFeature.Kind.BOXES:
-			f.gone_until = time + 4.0
+			_gone_for(f, 4.0)
 			happened.emit(&"smash", r.id, f.id)
 			if r.boost_time <= 0.0: # With a boost you smash right through!
 				_try_stun(r, RacerState.State.FLAT, CRASH_TIME)
 		_:
 			if _try_stun(r, RacerState.State.FLAT, CRASH_TIME):
-				f.gone_until = time + KNOCKED_TIME # Sent flying. The lane is free for a moment.
+				_gone_for(f, KNOCKED_TIME) # Sent flying. The lane is free for a moment.
 				happened.emit(&"bonk", r.id, f.id)
 
 
@@ -678,6 +775,15 @@ func _is_protected(r: RacerState) -> bool:
 func _try_stun(r: RacerState, how: RacerState.State, seconds: float) -> bool:
 	if _is_protected(r) or r.is_stunned() or r.safe_time > 0.0:
 		return false
+	if r.remote: # Their phone has the last word. This is our best guess.
+		tell.emit(&"stun", [r.id, int(how), seconds])
+		if r.shield_time > 0.0:
+			r.safe_time = 0.8
+			return false
+		r.hold = 0.35
+		r.stun_total = seconds
+		r.set_state(how)
+		return true
 	if r.shield_time > 0.0:
 		r.shield_time = 0.0
 		r.safe_time = 0.8
@@ -731,10 +837,10 @@ func _use_item(r: RacerState) -> void:
 		Items.Kind.MAGNET:
 			r.magnet_time = Items.MAGNET_TIME * r.perks.timed * r.perks.longer.get(Items.Kind.MAGNET, 1.0) # Coins are local, see coins.gd.
 		Items.Kind.SPILL:
-			var trap := TrackFeature.new(_new_id(), TrackFeature.Kind.SPILL, r.lane_index, r.track_distance - 3.6, -1, _ground_height(r))
-			features.append(trap)
-			_near.append(trap)
-			happened.emit(&"trap", r.id, trap.id)
+			var trap := _new_id()
+			_lay_trap(trap, r.lane_index, r.track_distance - 3.6, _ground_height(r))
+			tell.emit(&"trap", [trap, r.lane_index, r.track_distance - 3.6, _ground_height(r)])
+			happened.emit(&"trap", r.id, trap)
 		_:
 			for target in targets:
 				attack(r.id, target, kind)
@@ -778,6 +884,7 @@ func attack(owner: int, target: int, kind: int) -> void:
 	a.time_left = a.total
 	attacks.append(a)
 	last_attack = a
+	tell.emit(&"attack", [a.id, kind, owner, target, a.from, a.total, a.window])
 	happened.emit(&"attack_start", target, a.id)
 
 
@@ -788,6 +895,13 @@ func _run_attacks(dt: float) -> void:
 		if a.dodged:
 			if a.time_left <= 0.0:
 				attacks.erase(a)
+			continue
+		if t.remote: # They decide. Until we hear from them it hangs right behind.
+			a.aim = t.lane_index
+			a.waited += dt
+			a.time_left = maxf(a.time_left, 0.03)
+			if a.waited > a.total + WAIT_FOR_ROOM + 2.0:
+				attacks.erase(a) # Never heard back.
 			continue
 		if not a.open and a.time_left <= a.window:
 			# Never unfair: it hangs back until you have a free lane to go to.
@@ -800,6 +914,7 @@ func _run_attacks(dt: float) -> void:
 		if a.open and t.last_swap >= a.opened_at:
 			a.dodged = true # Keeps flying down the old lane.
 			last_attack = a
+			tell.emit(&"attack_end", [a.id, false, true, a.aim])
 			happened.emit(&"dodged", t.id, a.owner)
 			continue
 		a.aim = t.lane_index
@@ -807,10 +922,10 @@ func _run_attacks(dt: float) -> void:
 			continue
 		attacks.erase(a)
 		last_attack = a
-		if t.finish_time >= 0.0 or t.rocket_time > 0.0:
-			happened.emit(&"attack_missed", t.id, a.owner)
-		else: # A shield can still stop it.
-			happened.emit(&"attack_hit" if _land_attack(a, t) else &"attack_missed", t.id, a.owner)
+		# A shield can still stop it.
+		var hit := t.finish_time < 0.0 and t.rocket_time <= 0.0 and _land_attack(a, t)
+		tell.emit(&"attack_end", [a.id, hit, false, a.aim])
+		happened.emit(&"attack_hit" if hit else &"attack_missed", t.id, a.owner)
 
 
 ## Is there a lane next door this racer could safely swap to right now?
@@ -848,15 +963,23 @@ func _land_attack(a: Attack, t: RacerState) -> bool:
 		Items.Kind.HOOK:
 			if not _try_stun(t, RacerState.State.SPIN, SPIN_TIME):
 				return false
-			# Yanked back, while you get pulled forward.
-			var me := racers[a.owner]
-			var gap := t.track_distance - me.track_distance
-			if gap > 0.0 and not me.is_stunned():
-				_boost(me, clampf(gap / 16.0, 0.7, 2.2), Tuning.num("boost_speed") + 7.0)
+			_reel_in(a) # Yanked back, while the thrower gets pulled forward.
 			return true
 		Items.Kind.HORN:
 			return _try_stun(t, RacerState.State.FLAT, 0.8)
 	return _try_stun(t, RacerState.State.FLAT, CRASH_TIME)
+
+
+func _reel_in(a: Attack) -> void:
+	var me := racers[a.owner]
+	var gap := racers[a.target].track_distance - me.track_distance
+	if gap > 0.0 and not me.remote and not me.is_stunned():
+		_boost(me, clampf(gap / 16.0, 0.7, 2.2), Tuning.num("boost_speed") + 7.0)
+
+
+## Online, every phone counts from its own number, so there are no doubles.
+func number_from(phone: int) -> void:
+	_next_id = 1000 + phone * 100000
 
 
 func _new_id() -> int:
@@ -872,6 +995,11 @@ func _meet(a: RacerState, b: RacerState) -> void:
 		return
 	var gap := b.track_distance - a.track_distance
 	var drop := a.height - b.height
+	if a.remote: # They do the hitting themselves. We only get pushed along.
+		if gap >= 0.0 and gap < KART_LENGTH and absf(drop) <= 1.0 and not a.is_stunned() and not b.is_stunned() and a.rocket_time <= 0.0 and b.rocket_time <= 0.0:
+			b.track_distance += (KART_LENGTH - gap) * 0.5
+			b.speed = maxf(b.speed, minf(a.speed, b.speed + 1.0))
+		return
 	if a.rocket_time > 0.0 or b.rocket_time > 0.0:
 		if a.rocket_time > 0.0 and absf(gap) < 2.4 and absf(drop) < 4.5 and _try_stun(b, RacerState.State.FLAT, CRASH_TIME):
 			happened.emit(&"punched", b.id, a.id)
@@ -907,17 +1035,19 @@ func _meet(a: RacerState, b: RacerState) -> void:
 		happened.emit(&"rammed", b.id, a.id)
 		for lane: int in ([1, -1] if b.lane_index == 0 else [0]):
 			if _racer_beside(b, lane) == null and vehicle_beside(b, lane) == null:
-				b.lane_index = lane
+				_push(b, lane)
 				break
 		return
 	# Rubber bumper: the kart in front gets pushed, the one behind loses a little.
 	var overlap := KART_LENGTH - gap
 	a.track_distance -= overlap * 0.5
-	b.track_distance += overlap * 0.5
+	if not b.remote:
+		b.track_distance += overlap * 0.5
 	if a.speed > b.speed:
 		var was := a.speed
 		a.speed = b.speed - 1.0
-		b.speed = was + 1.0
+		if not b.remote:
+			b.speed = was + 1.0
 		if a.bump_cooldown <= 0.0:
 			a.bump_cooldown = 0.5
 			happened.emit(&"bump", a.id, b.id)
@@ -925,6 +1055,8 @@ func _meet(a: RacerState, b: RacerState) -> void:
 
 func _update_drafts(dt: float) -> void:
 	for a in racers:
+		if a.remote:
+			continue
 		var tucked := false
 		if a.boost_time <= 0.0 and a.rocket_time <= 0.0 and not a.is_stunned():
 			for b in racers:

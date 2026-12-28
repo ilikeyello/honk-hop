@@ -14,6 +14,7 @@ static var powers := {} ## Power-up -> how many upgrades it has. See Powers.
 static var wins := 0
 static var gift_at := 0.0 ## When the next free gift is ready (seconds since 1970).
 static var bought: Array = [] ## Things paid for with real money. See CoinStore.
+static var nickname := "" ## What friends see in a party.
 static var goals := {} ## How far you are with your challenges. See Challenges.
 static var settings := { "sound": true, "buzz": true }
 
@@ -34,6 +35,7 @@ static func load_saved() -> void:
 	gift_at = file.get_value("save", "gift_at", 0.0)
 	bought = file.get_value("save", "bought", [])
 	settings.merge(file.get_value("save", "settings", {}), true)
+	nickname = file.get_value("save", "nickname", "")
 	goals = file.get_value("save", "goals", { "total": { "wins": wins } })
 	for id: String in file.get_value("save", "owned", []):
 		if not owned.has(id) and not Catalog.find(id).is_empty():
@@ -47,8 +49,8 @@ static func load_saved() -> void:
 
 static func save() -> void:
 	var file := ConfigFile.new()
-	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles", "powers", "wins", "gift_at", "bought", "settings", "goals"]:
-		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles, "powers": powers, "wins": wins, "gift_at": gift_at, "bought": bought, "settings": settings, "goals": goals }[key])
+	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles", "powers", "wins", "gift_at", "bought", "settings", "goals", "nickname"]:
+		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles, "powers": powers, "wins": wins, "gift_at": gift_at, "bought": bought, "settings": settings, "goals": goals, "nickname": nickname }[key])
 	file.save(FILE)
 
 
@@ -70,6 +72,14 @@ static func unlock_all() -> void:
 	for kind: int in Powers.all():
 		powers[Items.MODELS[kind]] = Powers.level(kind)
 	save()
+
+
+## A silly name, picked the first time somebody needs it.
+static func nick() -> String:
+	if nickname == "":
+		nickname = Party.NICKNAMES.pick_random()
+		save()
+	return nickname
 
 
 # --- Coins ------------------------------------------------------------------------
@@ -125,6 +135,7 @@ static func look_with(item: Dictionary) -> Dictionary:
 		"body": look.car = item.id
 		"wheels": look.wheels = item.id
 		"paint":
+			look.paint = item.id
 			look.Paint = item.Paint
 			look.Trim = item.Trim
 		"driver":
