@@ -37,6 +37,8 @@ var _count_shown := 4
 var _since_finish := 0.0
 var _guests: Array[Dictionary] = [] # What the friends in a private match look like.
 var _earned := 0     # Coins from this race.
+var _crashed := false # Did you crash in this race?
+var _traps := {} # Oil spill id -> who dropped it.
 var _clean_rows := 0 # Rows you dodged in this race. Good for XP.
 
 @onready var _track: Track = $Track
@@ -68,6 +70,7 @@ func _ready() -> void:
 	_hud.play_again.connect(func() -> void: _iris.wipe(start_race))
 	_hud.menu_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.PRIVATE if is_private() else Menu.Page.HOME)))
 	_hud.powers_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.POWERS)))
+	_hud.challenges_pressed.connect(func() -> void: _iris.wipe(open_menu.bind(Menu.Page.CHALLENGES)))
 	_hud.pause_pressed.connect(func() -> void: _debug.open(true))
 	_menu = Menu.new()
 	add_child(_menu)
@@ -82,6 +85,7 @@ func _ready() -> void:
 	_menu.page_changed.connect(_show_menu_page)
 	_menu.sound.connect(func(what: StringName, pitch: float) -> void: _sfx.play(what, 0.8, pitch))
 	_menu.open_toolbox = _stage.open_toolbox
+	_menu.box_picked.connect(_stage.show_shop)
 	_debug = DebugPanel.new()
 	add_child(_debug)
 	_debug.give_item.connect(func(kind: int) -> void: sim.give_item(0, kind))
@@ -169,10 +173,22 @@ func show_podium() -> void:
 		SaveData.add_race_xp(looks.size() - 1 - mine, _clean_rows)
 		if mine == 0 and looks.size() > 1:
 			SaveData.wins += 1
+			_count("wins")
+		_count("races")
+		if mine < 3 and looks.size() > 3:
+			_count("podiums")
+		if not _crashed:
+			_count("clean")
 		SaveData.save()
 		_hud.show_finish(mine + 1, sim.racers[0].finish_time, _earned, old_xp)
 	_sfx.play(&"fanfare" if mine < 3 else &"womp")
 	_party_in = 0.0
+
+
+## For the challenges. Private games don't count.
+func _count(what: String, amount := 1) -> void:
+	if not is_private():
+		Challenges.count(what, amount)
 
 
 func _show_road(on: bool) -> void:
@@ -204,6 +220,7 @@ func _new_race() -> void:
 		model.queue_free()
 	_flying.clear()
 	_passed.clear()
+	_traps.clear()
 	_trail.clear()
 	_locked = -1
 	_autopilot = BotBrain.new(0, 0.95, 0.3, 1.0, s)
@@ -227,6 +244,7 @@ func _new_race() -> void:
 				sim.racers[i].perks.longer = Powers.bonuses()
 	_count_shown = 4
 	_clean_rows = 0
+	_crashed = false
 	_earned = 0
 	_since_finish = 0.0
 	_hud.reset(is_private())
@@ -259,6 +277,7 @@ func _physics_process(dt: float) -> void:
 		_autopilot.think(sim, dt)
 	var was_running := sim.running
 	sim.step(dt)
+	_crashed = _crashed or sim.racers[0].state == RacerState.State.FLAT
 	_show_countdown(was_running)
 
 
@@ -441,6 +460,7 @@ func _listen_to_traffic(me: RacerState) -> void:
 
 func _on_coin(at: Vector3, worth: int) -> void:
 	_earned += SaveData.earn(worth)
+	_count("coins", worth)
 	if worth > 1:
 		_fx.stars(at)
 	_sfx.play(&"coin", 0.7, 1.0 + minf(_coins.picked % 8, 7) * 0.05)
@@ -481,6 +501,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 				_sfx.play(&"perfect")
 				_sfx.play(&"boost")
 				_camera.punch(9.0)
+				_count("ramps")
 			_fx.boost_ring(kart.global_transform, Palette.YELLOW)
 		&"start_boost":
 			_fx.boost_ring(kart.global_transform, Palette.YELLOW)
@@ -504,6 +525,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 				_fx.sparkle(at + Vector3.UP)
 			if mine and event == &"dodged":
 				_hud.warning.dodged()
+				_count("dodges")
 				_sfx.play(&"perfect")
 				_camera.punch(5.0)
 			elif other == 0:
@@ -523,6 +545,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 				_buzz(25)
 		&"clean": # Dodged a row: a tick that climbs higher and higher.
 			if mine:
+				_count("rows")
 				_sfx.play(&"tick", 0.8, 0.8 + minf(other, 14) * 0.07)
 		&"close":
 			if mine:
@@ -577,6 +600,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			if mine:
 				_camera.shake(0.45)
 				_mark_result(other, true)
+				_count("squashes")
 			_fx.stars(_karts[other].global_position + Vector3.UP)
 			_sfx.play(&"boing", maxf(loud, _loudness(other)), 1.3)
 			_sfx.play(&"bonk", maxf(loud, _loudness(other)))
@@ -603,6 +627,10 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_sfx.play(&"splat" if event == &"slip" else &"bonk", maxf(loud, _loudness(other) if event == &"rammed" else 0.0), 1.2)
 			if mine:
 				_camera.shake(0.35)
+			if event == &"slip" and _traps.has(other) and _traps[other] != id:
+				_celebrate(_traps[other], id)
+			elif event == &"rammed" and sim.racers[other].turbo_time > 0.0:
+				_celebrate(other, id)
 		&"smash":
 			_fx.splinters(at)
 			_sfx.play(&"smash", loud)
@@ -616,6 +644,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_sfx.play(&"ting", loud)
 			_fx.boost_ring(kart.global_transform, Palette.GLOW)
 		&"trap":
+			_traps[other] = id
 			for f in sim.features:
 				if f.id == other:
 					_track.add_feature(f)
@@ -628,8 +657,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_show_item_use(id, other, loud, mine)
 		&"punched":
 			_squash_fx(id)
-			if other == 0:
-				_mark_result(id, true)
+			_celebrate(other, id)
 		&"finish":
 			_fx.confetti(_karts[id].global_position + Vector3.UP * 2.0)
 			if mine:
@@ -668,8 +696,19 @@ func _show_attack_hit(id: int, by: int) -> void:
 		_fx.boost_ring(_karts[by].global_transform, Palette.LIME)
 	else:
 		_squash_fx(id)
-	if by == 0:
-		_mark_result(id, true)
+	_celebrate(by, id)
+
+
+## A power-up hit somebody: whoever used it jumps up and spins in their car.
+func _celebrate(who: int, target: int) -> void:
+	if who == target:
+		return
+	_karts[who].cheer()
+	if who == 0:
+		_mark_result(target, true)
+		_count("hits")
+		_fx.stars(_karts[0].global_position + Vector3.UP * 2.2)
+		_sfx.play(&"perfect", 0.9, 1.15)
 
 
 func _show_item_use(id: int, kind: int, loud: float, mine: bool) -> void:
@@ -695,5 +734,6 @@ func _show_item_use(id: int, kind: int, loud: float, mine: bool) -> void:
 			_fx.shockwave(_track.sample(s.track_distance, s.lane_index * Track.LANE_WIDTH), 16.0)
 			_camera.shake(0.4)
 	if mine:
+		_count("items")
 		if kind == Items.Kind.TURBO or kind == Items.Kind.ROCKET:
 			_camera.punch(9.0)

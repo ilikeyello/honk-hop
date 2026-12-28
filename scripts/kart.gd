@@ -33,6 +33,7 @@ var _squash_speed := 0.0
 var _last_lane := 0.0
 var _roll := 0.0
 var _wobble := 0.0      # 1 right after somebody landed on this one, then fades.
+var _cheer := 0.0       # 1 right after hitting somebody: the driver jumps and spins.
 var _clock := 0.0
 
 
@@ -84,6 +85,7 @@ func reset(state: RacerState) -> void:
 	_lean = 0.0
 	_squash = 1.0
 	_squash_speed = 0.0
+	_cheer = 0.0
 
 
 ## `rival` = metres to the car whose slipstream we're in, `pace` = 0..1 speed
@@ -135,6 +137,13 @@ func kick(amount: float) -> void:
 func wobble() -> void:
 	_wobble = 1.0
 	kick(-6.0)
+
+
+## Hit somebody! The driver jumps out of the seat and spins around.
+func cheer() -> void:
+	if _cheer < 0.4: # Several hits at once are one party.
+		_cheer = 1.0
+		kick(7.0)
 
 
 ## Lean into something and come straight back (curb or a failed shove).
@@ -238,6 +247,7 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 	_head.rotation = Vector3(sin(_clock * 11.0) * 0.05 + 0.3 * _rush - 0.3 * _tuck, turn, sin(_clock * 8.0) * 0.07 + _lean * 0.6)
 	var seat: Vector3 = _car.get_node("Seat").position
 	_driver.position = seat + Vector3.UP * (absf(sin(_crash_progress(s) * PI * 2.0)) * 0.5 if crashed else 0.0)
+	_animate_cheer(crashed or spinning, dt)
 	_stars.visible = crashed
 	_stars.scale = Vector3.ONE / _rig.scale
 	_stars.rotation.y = _clock * 6.0
@@ -252,6 +262,26 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 	_bubble.scale = Vector3.ONE * (1.0 + 0.04 * sin(_clock * 8.0))
 	_flames.visible = _rush > 0.06
 	_flames.scale = Vector3(1.0 + 0.35 * _rush, 1.0 + 0.35 * _rush, _rush * (1.5 + 0.8 * absf(sin(_clock * 40.0))))
+
+
+const CHEER_TIME := 1.0
+const CHEER_JUMP := 1.7
+
+func _animate_cheer(stunned: bool, dt: float) -> void:
+	if _cheer <= 0.0:
+		return
+	_cheer = 0.0 if stunned else maxf(0.0, _cheer - dt / CHEER_TIME)
+	if _cheer == 0.0:
+		_driver.rotation.y = 0.0
+		_driver.scale = Vector3.ONE
+		kick(-5.0) # Plop, back in the seat.
+		return
+	var k := 1.0 - _cheer
+	_driver.position.y += sin(k * PI) * CHEER_JUMP
+	_driver.rotation.y = TAU * 2.0 * smoothstep(0.05, 0.92, k)
+	var tall := 1.0 + 0.22 * cos(k * TAU) # Long going up and down, round at the top.
+	_driver.scale = Vector3(1.0 / sqrt(tall), tall, 1.0 / sqrt(tall))
+	_head.rotation.y = 0.0
 
 
 # --- Building -----------------------------------------------------------------------

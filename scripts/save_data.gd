@@ -2,12 +2,11 @@ class_name SaveData
 ## Your coins, XP, what you unlocked and what you're using. Stays on this phone only.
 
 const FILE := "user://save.cfg"
-const BOX_PRICE := 150
 const PLACE_COINS: Array[int] = [50, 35, 25, 15, 10, 5] ## Prize for 1st, 2nd...
 
 static var coins := 0
 static var xp := 0
-static var boxes := 0 ## Free toolboxes, one for every level.
+static var boxes := 0 ## Free Basic toolboxes, one for every level.
 static var owned: Array = Catalog.START.values()
 static var using := Catalog.START.duplicate()
 static var styles := {} ## Driver id -> the style they're wearing.
@@ -15,6 +14,7 @@ static var powers := {} ## Power-up -> how many upgrades it has. See Powers.
 static var wins := 0
 static var gift_at := 0.0 ## When the next free gift is ready (seconds since 1970).
 static var bought: Array = [] ## Things paid for with real money. See CoinStore.
+static var goals := {} ## How far you are with your challenges. See Challenges.
 static var settings := { "sound": true, "buzz": true }
 
 const GIFT_EVERY := 3.0 * 3600.0
@@ -34,6 +34,7 @@ static func load_saved() -> void:
 	gift_at = file.get_value("save", "gift_at", 0.0)
 	bought = file.get_value("save", "bought", [])
 	settings.merge(file.get_value("save", "settings", {}), true)
+	goals = file.get_value("save", "goals", { "total": { "wins": wins } })
 	for id: String in file.get_value("save", "owned", []):
 		if not owned.has(id) and not Catalog.find(id).is_empty():
 			owned.append(id)
@@ -46,8 +47,8 @@ static func load_saved() -> void:
 
 static func save() -> void:
 	var file := ConfigFile.new()
-	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles", "powers", "wins", "gift_at", "bought", "settings"]:
-		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles, "powers": powers, "wins": wins, "gift_at": gift_at, "bought": bought, "settings": settings }[key])
+	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles", "powers", "wins", "gift_at", "bought", "settings", "goals"]:
+		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles, "powers": powers, "wins": wins, "gift_at": gift_at, "bought": bought, "settings": settings, "goals": goals }[key])
 	file.save(FILE)
 
 
@@ -192,46 +193,6 @@ static func _pick(items: Array) -> Dictionary:
 	return items[-1]
 
 
-# --- Mystery Toolbox ----------------------------------------------------------------
-
-## Everything you can still find. Styles only show up for drivers you have.
-static func left_to_find() -> Array:
-	return Catalog.all_ids().map(func(id: String) -> Dictionary: return Catalog.find(id)).filter(func(item: Dictionary) -> bool:
-		return not owned.has(item.id) and (item.kind != "style" or owned.has(item.driver)))
-
-
-static func can_open() -> bool:
-	return not left_to_find().is_empty() and (boxes > 0 or coins >= BOX_PRICE or Tuning.on("free_coins"))
-
-
-## Pays for a toolbox and returns what was in it ({} if you can't).
-static func open_box() -> Dictionary:
-	if not can_open():
-		return {}
-	if boxes > 0:
-		boxes -= 1
-	elif not Tuning.on("free_coins"):
-		coins -= BOX_PRICE
-	# First how rare, then which one.
-	var pools: Array = [[], [], [], []]
-	for item: Dictionary in left_to_find():
-		pools[item.rarity].append(item)
-	var total := 0
-	for r in 4:
-		total += Catalog.ODDS[r] if not pools[r].is_empty() else 0
-	var pick := randi() % total
-	for r in 4:
-		if pools[r].is_empty():
-			continue
-		pick -= Catalog.ODDS[r]
-		if pick < 0:
-			var found: Dictionary = pools[r].pick_random()
-			owned.append(found.id)
-			save()
-			return found
-	return {}
-
-
 # --- Levels -------------------------------------------------------------------------
 
 ## [level, XP into this level, XP needed for the next one]
@@ -245,9 +206,14 @@ static func level_at(total: float) -> Array:
 	return [level, total, need]
 
 
-## XP after a race. Fancy driver styles give more. Every level = a free toolbox.
+## XP after a race. Fancy driver styles give more.
 static func add_race_xp(beaten: int, clean_rows: int) -> void:
 	var bonus: float = Catalog.find(styles.get(using.driver, "")).get("xp", 0.0)
+	add_xp(roundi((40.0 + 15.0 * beaten + 0.5 * clean_rows) * (1.0 + bonus)))
+
+
+## Every new level = a free toolbox.
+static func add_xp(amount: int) -> void:
 	var before: int = level_at(xp)[0]
-	xp += roundi((40.0 + 15.0 * beaten + 0.5 * clean_rows) * (1.0 + bonus))
+	xp += amount
 	boxes += level_at(xp)[0] - before

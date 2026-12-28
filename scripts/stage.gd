@@ -13,6 +13,7 @@ var _home := Node3D.new()
 var _ending := Node3D.new()
 var _shop := Node3D.new()
 var _toolbox: Node3D
+var _box := 0 # Which toolbox is on show.
 var _prize: Node3D
 var _rays: Node3D
 var _opening: Tween
@@ -62,9 +63,15 @@ func _show_only(part: Node3D) -> void:
 
 # --- Mystery Toolbox --------------------------------------------------------------
 
-## The closed toolbox, waiting.
-func show_shop() -> void:
+## The closed toolbox, waiting. `box` = which one, see Toolboxes.ALL.
+func show_shop(box := _box) -> void:
 	_show_only(_shop)
+	if box != _box or _toolbox == null:
+		_box = box
+		if _toolbox:
+			_toolbox.queue_free()
+		_toolbox = Models.make("toolbox", { "Red": Toolboxes.ALL[box].color, "Yellow": Toolboxes.ALL[box].mark })
+		_shop.add_child(_toolbox)
 	if _opening:
 		_opening.kill()
 	if _prize:
@@ -75,13 +82,16 @@ func show_shop() -> void:
 	_toolbox.rotation = Vector3(0, PI + 0.35, 0)
 	_toolbox.scale = Vector3.ONE
 	_toolbox.get_node("Lid").rotation = Vector3.ZERO
+	var hop := create_tween().bind_node(_toolbox)
+	hop.tween_property(_toolbox, "scale", Vector3.ONE, 0.4).from(Vector3(1.2, 0.7, 1.2)).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
 ## Shake, shake, shake... pop! `sound` gets the name of each sound, `done` runs
 ## when the prize is up.
 func open_toolbox(item: Dictionary, sound: Callable, done: Callable) -> void:
 	show_shop()
-	var color: Color = Catalog.RARITY_COLORS[item.rarity]
+	var rank: int = item.size if item.has("coins") else item.rarity
+	var color: Color = Palette.YELLOW if item.has("coins") else Catalog.RARITY_COLORS[rank]
 	_prize = _make_prize(item)
 	_prize.visible = false
 	_shop.add_child(_prize)
@@ -89,7 +99,7 @@ func open_toolbox(item: Dictionary, sound: Callable, done: Callable) -> void:
 		(ray.material_override as StandardMaterial3D).albedo_color = Color(color.lightened(0.25), 0.5)
 	var lid: Node3D = _toolbox.get_node("Lid")
 	_opening = create_tween()
-	for i in 3 + item.rarity: # Rarer = it struggles longer.
+	for i in 3 + rank: # Rarer = it struggles longer.
 		var wild: float = 0.05 + 0.03 * i
 		_opening.tween_callback(sound.bind(&"tick", 0.8 + 0.12 * i))
 		for turn: float in [wild, -wild, 0.0]:
@@ -100,7 +110,7 @@ func open_toolbox(item: Dictionary, sound: Callable, done: Callable) -> void:
 	_opening.tween_property(_toolbox, "scale", Vector3(1.15, 0.72, 1.15), 0.16).set_ease(Tween.EASE_OUT)
 	_opening.tween_callback(func() -> void:
 		sound.call(&"boing", 1.0)
-		sound.call([&"pickup", &"perfect", &"perfect", &"fanfare"][item.rarity], 1.0)
+		sound.call([&"pickup", &"perfect", &"perfect", &"fanfare"][rank], 1.0)
 		_prize.visible = true
 		_prize.position = GARAGE + Vector3(0, 0.6, 0)
 		_prize.scale = Vector3.ONE * 0.15
@@ -117,6 +127,20 @@ func open_toolbox(item: Dictionary, sound: Callable, done: Callable) -> void:
 ## What floats out of the box, turning around slowly.
 func _make_prize(item: Dictionary) -> Node3D:
 	var holder := Node3D.new()
+	if item.has("coins"): # A heap of coins. More coins = bigger heap.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		for layer in 2 + item.size:
+			var around: int = [1, 5, 9, 12][1 + item.size - layer]
+			for i in around:
+				var coin := MeshInstance3D.new()
+				coin.mesh = Models.mesh("coin")
+				var out: float = [0.0, 0.42, 0.75, 1.05][1 + item.size - layer]
+				coin.position = Vector3(cos(TAU * i / around) * out, 0.2 + layer * 0.3, sin(TAU * i / around) * out)
+				coin.rotation = Vector3(rng.randf_range(-1.2, -0.5), TAU * rng.randf(), 0)
+				coin.scale = Vector3.ONE * 1.15
+				holder.add_child(coin)
+		return holder
 	var look := SaveData.look_with(item)
 	match item.kind:
 		"body", "paint":
@@ -168,8 +192,8 @@ func show_podium(looks: Array[Dictionary], mine: int) -> void:
 func film_home(camera: ChaseCamera, garage: bool, clock: float, dt: float) -> void:
 	_low = lerpf(_low, 1.0 if garage else 0.0, 1.0 - exp(-7.0 * dt))
 	var turn := sin(clock * 0.35) * 0.16
-	var middle := GARAGE + Vector3(0.05, lerpf(0.55, -1.95, _low), 0.3)
-	var away := lerpf(8.0, 9.4, _low)
+	var middle := GARAGE + Vector3(lerpf(0.0, 0.05, _low), lerpf(0.6, -1.95, _low), 0.3)
+	var away := lerpf(9.1, 9.4, _low)
 	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * away, lerpf(2.0, 2.1, _low), cos(turn) * away)), global_transform * middle, 40.0)
 
 
@@ -252,8 +276,6 @@ func _build_square() -> void:
 
 
 func _build_shop() -> void:
-	_toolbox = Models.make("toolbox")
-	_shop.add_child(_toolbox)
 	_rays = Node3D.new()
 	_rays.position = GARAGE + Vector3(0, 2.1, -1.6)
 	_shop.add_child(_rays)

@@ -83,11 +83,15 @@ def home():
     p.path("M52 110V88a12 12 0 0 1 24 0V110z", ORANGE).oval(64, 53, 9, 9, "#8fdcff", 4)
     p.shine("M30 52L58 27", .55, 6).shine("M34 78V100", .7, 5); return p.shine("M72 97a2.5 2.5 0 1 0 .1 0z", .9)
 
-def toolbox():
+def toolbox(RED=RED, YELLOW=YELLOW):
     p = Icon().stroke("M44 40V26Q44 18 52 18H76Q84 18 84 26V40", GRAY, 9).rect(12, 40, 104, 70, 12, RED).rect(12, 60, 104, 14, 2, mix(RED, -.25), 4)
     p.rect(26, 54, 16, 26, 4, YELLOW).rect(86, 54, 16, 26, 4, YELLOW)
     p.path("M53 72a11 11 0 1 1 16 10q-3 2-3 6h-9q0-8 6-12q2-2 0-4q-2 0-2 3z", WHITE, 3.5).oval(61.5, 97, 5.5, 5.5, WHITE, 3.5)
     return p.shine("M22 48H52", .6, 6)
+
+def toolbox_rare(): return toolbox(BLUE, WHITE)
+def toolbox_epic(): return toolbox(PURPLE, YELLOW)
+def toolbox_gold(): return toolbox("#ffc021", WHITE)
 
 def garage():
     p = Icon().path("M12 80Q10 66 24 62L36 58L46 38Q49 32 58 32H80Q88 32 92 39L102 58Q118 60 118 74V88Q118 94 112 94H18Q12 94 12 88z", RED)
@@ -156,6 +160,19 @@ def private():
         for j in range(4): p.path(f"M{38 + j * 19} {18 + i * 18 + j * 1.5}h19v18h-19z", WHITE if (i + j) % 2 else DARK, 1)
     return p.shine("M34 24V60", .5, 3)
 
+def challenges():
+    p = Icon().oval(58, 70, 48, 48, RED).oval(58, 70, 35, 35, WHITE, 4).oval(58, 70, 22, 22, RED, 4).oval(58, 70, 8, 8, WHITE, 3)
+    p.path("M84 44L86 24L104 8L106 22L120 24L104 42z", GREEN).stroke("M58 70L94 34", YELLOW, 6)
+    return p.shine("M20 60Q26 40 42 32", .6, 6)
+
+def xp(): return Icon().poly(star(64, 68, 58, .55), ORANGE).poly(star(64, 68, 34, .55), YELLOW, 0).shine("M58 28L50 48", .7, 6)
+def check(): return Icon().stroke("M24 68L52 96L104 34", GREEN, 20).shine("M30 66L52 88", .5, 5)
+def info(): return Icon().oval(64, 64, 54, 54, BLUE).rect(54, 54, 20, 46, 8, WHITE, 4).oval(64, 34, 11, 11, WHITE, 4).shine("M24 54Q28 34 44 26", .6, 7)
+
+def cones():
+    p = Icon().rect(12, 98, 104, 16, 6, ORANGE).path("M52 16Q64 8 76 16L98 98H30z", ORANGE).path("M44.500 44H83.500L89 65H39z", WHITE, 4)
+    return p.shine("M54 24L50 36", .7, 6)
+
 # ------------------------------------------------------------------ Power-ups
 def turbo():
     p = Icon().stroke("M64 34V20H86", GRAY, 9).rect(36, 32, 56, 84, 20, RED).rect(36, 58, 56, 34, 1, WHITE, 4).poly([(x * .34 + 42, y * .34 + 53) for x, y in BOLT], ORANGE, 3)
@@ -211,6 +228,7 @@ def hook():
 
 if __name__ == "__main__":
     ALL = dict(home=home, toolbox=toolbox, garage=garage, powerups=powerups, coins=coins, coin=coin, gift=gift, friends=friends, trophy=trophy, gear=gear, bag=bag, chest=chest, noads=noads, double_coins=double_coins, private=private,
+               toolbox_rare=toolbox_rare, toolbox_epic=toolbox_epic, toolbox_gold=toolbox_gold, challenges=challenges, xp=xp, check=check, info=info, cones=cones,
                turbo=turbo, rocket=rocket, shield=shield, glove=glove, spill=spill, horn=horn, spring=spring, magnet=magnet, paint=paint, drone=drone, hook=hook)
     for name, draw in ALL.items():
         draw().save(name)

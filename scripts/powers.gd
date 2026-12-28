@@ -69,6 +69,11 @@ static func owned() -> Array:
 	return all().filter(has)
 
 
+## Do you own anything that goes after other racers?
+static func can_attack() -> bool:
+	return owned().any(Items.is_attack)
+
+
 ## How much longer yours last: { Kind: times normal }.
 static func bonuses() -> Dictionary:
 	var out := {}

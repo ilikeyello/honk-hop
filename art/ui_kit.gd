@@ -199,6 +199,20 @@ static func short(number: int) -> String:
 	return commas(number) if number < 10000 else "%.1fK" % (floorf(number / 100.0) / 10.0) if number < 1000000 else "%.1fM" % (floorf(number / 100000.0) / 10.0)
 
 
+## A red dot in the top right corner of a button: look here!
+static func red_dot(words: String) -> Control:
+	var dot := card(Palette.RED, 3)
+	dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	dot.offset_left = -40
+	dot.offset_right = -4
+	dot.offset_top = 2
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var many := text(words, 20)
+	many.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dot.add_child(many)
+	return dot
+
+
 ## Head shake: "no, you can't".
 static func shake(c: Control) -> void:
 	c.pivot_offset = c.size * 0.5
@@ -278,6 +292,37 @@ class Portrait extends Control:
 			var at := c + Vector2(r, r) * 0.68
 			draw_circle(at, 13.0, Palette.INK, true, -1.0, true)
 			draw_circle(at, 8.5, _dot, true, -1.0, true)
+
+
+## A bar with "3 / 5" on it.
+class Meter extends Control:
+	var _have := 0
+	var _goal := 1
+	var _color: Color
+
+	func _init(have: int, goal: int, color: Color) -> void:
+		_have = mini(have, goal)
+		_goal = goal
+		_color = color
+		custom_minimum_size = Vector2(120, 30)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var y := size.y * 0.5
+		var a := Vector2(y, y)
+		var b := Vector2(size.x - y, y)
+		for layer: Array in [[30.0, Palette.INK, 1.0], [20.0, Palette.INK.lightened(0.22), 1.0], [20.0, _color, float(_have) / _goal]]:
+			if layer[2] <= 0.0:
+				continue
+			var end := a.lerp(b, layer[2])
+			draw_line(a, end, layer[1], layer[0])
+			draw_circle(a, layer[0] * 0.5, layer[1], true, -1.0, true)
+			draw_circle(end, layer[0] * 0.5, layer[1], true, -1.0, true)
+		var words := "%s / %s" % [UiKit.commas(_have), UiKit.commas(_goal)]
+		var font := UiTheme.small_font()
+		var at := Vector2((size.x - font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x) * 0.5, y + 7)
+		draw_string_outline(font, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 7, Palette.INK)
+		draw_string(font, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Palette.WHITE)
 
 
 ## Little blocks that show how many upgrades you have.

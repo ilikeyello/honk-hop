@@ -809,8 +809,8 @@ func _run_attacks(dt: float) -> void:
 		last_attack = a
 		if t.finish_time >= 0.0 or t.rocket_time > 0.0:
 			happened.emit(&"attack_missed", t.id, a.owner)
-		elif _land_attack(a, t):
-			happened.emit(&"attack_hit", t.id, a.owner)
+		else: # A shield can still stop it.
+			happened.emit(&"attack_hit" if _land_attack(a, t) else &"attack_missed", t.id, a.owner)
 
 
 ## Is there a lane next door this racer could safely swap to right now?

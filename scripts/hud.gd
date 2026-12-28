@@ -7,6 +7,7 @@ extends CanvasLayer
 signal play_again
 signal menu_pressed
 signal powers_pressed
+signal challenges_pressed
 signal pause_pressed
 
 var _root: Control
@@ -22,6 +23,7 @@ var _hint: SwipeHint
 var _lines: SpeedLines
 var _card: Control
 var _card_top: Control
+var _card_goals: Button
 var _card_home: Control # Goes back to the match page after a private game.
 var _card_cup: Glyph
 var _card_place: Label
@@ -182,6 +184,9 @@ func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun :
 	_card.visible = true
 	_card_coins.get_parent().visible = not just_fun
 	_card_level.visible = not just_fun
+	var done := 0 if just_fun else Challenges.ready_count()
+	_card_goals.visible = done > 0
+	_card_goals.text = "Challenge done!" if done == 1 else "%d challenges done!" % done
 	_card_home.get_child(1).text = "Match" if just_fun else "Home"
 	(_card_home.get_child(0).get_child(0) as TextureRect).texture = UiKit.icon_of("private" if just_fun else "home")
 	_card_level.fill(old_xp, SaveData.xp, 1.6)
@@ -306,6 +311,12 @@ func _build_card() -> void:
 	coins.add_child(_card_coins)
 	_card_level = LevelBar.new()
 	col.add_child(_card_level)
+	# Only when you finished a challenge.
+	_card_goals = UiKit.button("", 25, UiKit.GREEN, challenges_pressed.emit)
+	_card_goals.custom_minimum_size.y = 64
+	_card_goals.icon = UiKit.icon_of("challenges")
+	_card_goals.add_theme_constant_override("icon_max_width", 44)
+	col.add_child(_card_goals)
 
 	# Home, race again, power-ups.
 	var buttons := UiKit.row(10)

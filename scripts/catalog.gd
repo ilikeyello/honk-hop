@@ -1,6 +1,6 @@
 class_name Catalog
 ## Everything that can come out of a Mystery Toolbox, how rare it is and what
-## it does. Add a line here and it shows up in the toolbox and the garage.
+## it does. The chances are in toolboxes.gd. Add a line here and it shows up in the toolbox and the garage.
 ##
 ## Abilities are small on purpose: the starter car must stay a good choice.
 ## `perks` uses the names in perks.gd. `pips` = [speed, launch], 1 to 5, only for show.
@@ -9,9 +9,6 @@ enum Rarity { COMMON, RARE, EPIC, LEGENDARY }
 
 const RARITY_NAMES: Array[String] = ["Common", "Rare", "Epic", "Legendary"]
 const RARITY_COLORS: Array[Color] = [Color("8fa6bd"), Color("3f8cff"), Color("a94fff"), Color("ffb81f")]
-## Chances in every toolbox, in percent. No doubles: if you own everything of
-## one rarity, its chance goes to the others.
-const ODDS: Array[int] = [55, 30, 12, 3]
 
 const KINDS: Array[String] = ["body", "wheels", "paint", "driver", "style"]
 const KIND_NAMES := { "body": "Car body", "wheels": "Wheels", "paint": "Paint", "driver": "Driver", "style": "Driver style" }

@@ -10,18 +10,20 @@ signal debug_pressed
 signal settings_changed
 signal look_changed(look: Dictionary) ## Trying something on, or wearing it.
 signal page_changed(page: Page)
+signal box_picked(box: int) ## Looking at another Mystery Toolbox.
 signal sound(what: StringName, pitch: float)
 
-enum Page { HOME, GARAGE, SHOP, POWERS, COINS, FRIENDS, PRIVATE, RANKS, SETTINGS }
+enum Page { HOME, GARAGE, SHOP, POWERS, COINS, FRIENDS, PRIVATE, RANKS, CHALLENGES, SETTINGS }
 
 const TABS := { "body": "Body", "wheels": "Wheels", "paint": "Paint", "driver": "Driver", "style": "Style" }
 ## The tabs at the bottom: page, words, picture.
 const NAV: Array = [[Page.SHOP, "Toolbox", "toolbox"], [Page.GARAGE, "Garage", "garage"], [Page.HOME, "Home", "home"], [Page.POWERS, "Power-ups", "powerups"], [Page.COINS, "Coins", "coins"]]
-const TITLES := { Page.GARAGE: "Garage", Page.SHOP: "Mystery Toolbox", Page.POWERS: "Power-ups", Page.COINS: "Coin Store", Page.FRIENDS: "Friends", Page.PRIVATE: "Private Match", Page.RANKS: "Leaderboard", Page.SETTINGS: "Settings" }
+const TITLES := { Page.GARAGE: "Garage", Page.SHOP: "Mystery Toolbox", Page.POWERS: "Power-ups", Page.COINS: "Coin Store", Page.FRIENDS: "Friends", Page.PRIVATE: "Private Match", Page.CHALLENGES: "Challenges", Page.RANKS: "Leaderboard", Page.SETTINGS: "Settings" }
 const NAV_HEIGHT := 122.0
 
 var page := Page.HOME
-var open_toolbox: Callable ## stage.open_toolbox, set by game.gd.
+var open_toolbox: Callable: ## stage.open_toolbox, set by game.gd.
+	set(what): _shop.open_toolbox = what
 var friends := Friends.new()
 
 var _all: Control # Everything, full screen.
@@ -32,11 +34,15 @@ var _gap: Control
 var _title: Control
 var _pages := {}
 var _wallet: Label
+var _shop: PageShop
+var _challenges: PageChallenges
+var _shown_xp := 0
 var _level: LevelBar
 var _nav: Control
 var _nav_buttons := {}
 var _badge: Control
 var _friends_badge: Control # Somebody invited you.
+var _challenge_badge: Control # XP to collect.
 var _gift: Button
 var _gift_time: Label
 var _popup: Control
@@ -49,14 +55,6 @@ var _grid: GridContainer
 var _info: PanelContainer
 var _shown := {} # The item on the info card.
 
-# Shop
-var _open: Button
-var _odds: Control
-var _price: Label
-var _price_coin: Control
-var _reveal: VBoxContainer
-var _found := {}
-var _busy := false
 
 
 func _ready() -> void:
@@ -82,7 +80,7 @@ func _ready() -> void:
 	col.add_child(_header)
 	_gap = UiKit.spacer()
 	col.add_child(_gap)
-	for build: Array in [[Page.GARAGE, _build_garage], [Page.SHOP, _build_shop]]:
+	for build: Array in [[Page.GARAGE, _build_garage]]:
 		var box := UiKit.column(10)
 		col.add_child(box)
 		_pages[build[0]] = box
@@ -107,7 +105,9 @@ func go_to(where: Page) -> void:
 	_backdrop.visible = not with_stage
 	_gap.visible = with_stage
 	_shown = {}
-	_show_reveal({})
+	_shop.close_reveal()
+	if page == Page.CHALLENGES:
+		_challenges.enter()
 	refresh()
 	page_changed.emit(page)
 
@@ -116,13 +116,16 @@ func refresh() -> void:
 	_wallet.text = "Free!" if Tuning.on("free_coins") else UiKit.short(SaveData.coins)
 	_wallet.add_theme_font_size_override("font_size", UiKit.fit(_wallet.text, 27, 88))
 	_level.fill(SaveData.xp, SaveData.xp)
+	_shown_xp = SaveData.xp
 	_badge.get_child(0).text = str(SaveData.boxes)
 	_badge.visible = SaveData.boxes > 0
 	_friends_badge.visible = friends.invitations() > 0
+	var ready_now := Challenges.ready_count()
+	_challenge_badge.visible = ready_now > 0
+	_challenge_badge.get_child(0).text = str(ready_now)
 	for p: Page in _nav_buttons:
 		_nav_buttons[p].set_on(p == page)
 	_refresh_garage()
-	_refresh_shop()
 	if _pages[page].has_method("refresh"):
 		_pages[page].refresh()
 
@@ -255,7 +258,7 @@ func _refresh_garage() -> void:
 		for item: Dictionary in items:
 			if SaveData.is_using(Catalog.find(item.id)):
 				_shown = Catalog.find(item.id)
-	_fill_info(_info, _shown)
+	fill_info(_info, _shown)
 
 
 ## One thing in the garage. Things you don't have yet are dark shapes.
@@ -315,7 +318,7 @@ func _empty_card(color: Color, using: bool) -> Button:
 
 
 ## Name, rarity, and what it does.
-func _fill_info(panel: PanelContainer, item: Dictionary) -> void:
+static func fill_info(panel: PanelContainer, item: Dictionary) -> void:
 	for old in panel.get_children():
 		panel.remove_child(old)
 		old.queue_free()
@@ -357,68 +360,6 @@ func _fill_info(panel: PanelContainer, item: Dictionary) -> void:
 		for i in 2:
 			row.add_child(UiKit.text(["Top speed", "Launch"][i], 18, Palette.CREAM))
 			row.add_child(UiKit.Steps.new(item.pips[i], 5, [Palette.ORANGE, Palette.LIME][i]))
-
-
-# --- Toolbox shop -------------------------------------------------------------------
-
-func _refresh_shop() -> void:
-	var free := SaveData.boxes > 0
-	_price_coin.visible = not free
-	_price.text = "FREE x%d" % SaveData.boxes if free else str(SaveData.BOX_PRICE)
-	if SaveData.left_to_find().is_empty():
-		_price.text = "You have it all!"
-		_price_coin.visible = false
-	UiTheme.tint(_open, UiKit.GREEN if SaveData.can_open() else Palette.BLENDER["Metal"], 12, 6.0)
-
-
-func _press_open() -> void:
-	if _busy:
-		return
-	if not SaveData.can_open():
-		sound.emit(&"bonk", 1.3)
-		_open.pivot_offset = _open.size * 0.5
-		var shake := create_tween()
-		for turn: float in [0.03, -0.03, 0.02, 0.0]:
-			shake.tween_property(_open, "rotation", turn, 0.05)
-		return
-	_busy = true
-	_found = SaveData.open_box()
-	_show_reveal({})
-	refresh()
-	_pages[Page.SHOP].visible = false
-	open_toolbox.call(_found, func(what: StringName, pitch: float) -> void: sound.emit(what, pitch), func() -> void:
-		_busy = false
-		_pages[Page.SHOP].visible = page == Page.SHOP
-		_show_reveal(_found))
-
-
-func _show_reveal(item: Dictionary) -> void:
-	for old in _reveal.get_children():
-		_reveal.remove_child(old)
-		old.queue_free()
-	_reveal.visible = not item.is_empty()
-	_odds.visible = item.is_empty() # Makes room for the prize.
-	if item.is_empty():
-		return
-	var kind := UiKit.text(Catalog.KIND_NAMES[item.kind], 24, Palette.WHITE)
-	if item.kind == "style":
-		kind.text = "Style for %s" % Catalog.find(item.driver).name
-	kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_reveal.add_child(kind)
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.blob(Catalog.RARITY_COLORS[item.rarity].darkened(0.35), 24, 16))
-	_reveal.add_child(panel)
-	_fill_info(panel, item)
-	var use := UiKit.button("Use it now", 32, Palette.TEAL, func() -> void:
-		SaveData.use(item)
-		sound.emit(&"pickup", 1.0)
-		_tab = item.kind
-		go_to(Page.GARAGE))
-	use.custom_minimum_size.y = 84
-	_reveal.add_child(use)
-	_reveal.pivot_offset = Vector2(244, 100)
-	_reveal.scale = Vector2.ONE * 0.5
-	create_tween().tween_property(_reveal, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 # --- Building -----------------------------------------------------------------------
@@ -487,8 +428,11 @@ func _build_home() -> void:
 
 	_gift = _side_button(home, "gift", "", Palette.PINK, false, 0, _press_gift)
 	_gift_time = _gift.get_meta("words")
+	var goals := _side_button(home, "challenges", "Challenges", Palette.PURPLE, false, 1, go_to.bind(Page.CHALLENGES))
+	_challenge_badge = UiKit.red_dot("1")
+	goals.add_child(_challenge_badge)
 	var friends_button := _side_button(home, "friends", "Friends", Palette.TEAL, true, 0, go_to.bind(Page.FRIENDS))
-	_friends_badge = _red_dot("!")
+	_friends_badge = UiKit.red_dot("!")
 	friends_button.add_child(_friends_badge)
 	_side_button(home, "trophy", "Ranks", Palette.ORANGE, true, 1, go_to.bind(Page.RANKS))
 
@@ -512,7 +456,7 @@ func _side_button(parent: Control, picture: String, words: String, color: Color,
 	tag.custom_minimum_size.x = 100
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(tag)
-	var label := UiKit.text(words, 19)
+	var label := UiKit.text(words, UiKit.fit(words, 19, 88))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.add_child(label)
 	b.set_meta("words", label)
@@ -523,6 +467,20 @@ func _build_pages(col: Control) -> void:
 	var powers := PagePowers.new()
 	powers.bought.connect(refresh)
 	powers.sound.connect(sound.emit)
+	_shop = PageShop.new()
+	_shop.ask = ask
+	_shop.changed.connect(refresh)
+	_shop.sound.connect(sound.emit)
+	_shop.box_picked.connect(box_picked.emit)
+	_shop.wear.connect(func(item: Dictionary) -> void:
+		_tab = item.kind
+		go_to(Page.GARAGE))
+	_challenges = PageChallenges.new()
+	_challenges.sound.connect(sound.emit)
+	_challenges.collected.connect(func() -> void:
+		var before := _shown_xp
+		refresh()
+		_level.fill(before, SaveData.xp))
 	var coins := PageCoins.new()
 	coins.soon.connect(_soon)
 	var people := PageFriends.new()
@@ -542,7 +500,7 @@ func _build_pages(col: Control) -> void:
 	var settings := PageSettings.new()
 	settings.changed.connect(settings_changed.emit)
 	settings.debug_pressed.connect(debug_pressed.emit)
-	for pair: Array in [[Page.POWERS, powers], [Page.COINS, coins], [Page.FRIENDS, people], [Page.PRIVATE, private], [Page.RANKS, PageRanks.new()], [Page.SETTINGS, settings]]:
+	for pair: Array in [[Page.SHOP, _shop], [Page.CHALLENGES, _challenges], [Page.POWERS, powers], [Page.COINS, coins], [Page.FRIENDS, people], [Page.PRIVATE, private], [Page.RANKS, PageRanks.new()], [Page.SETTINGS, settings]]:
 		_pages[pair[0]] = pair[1]
 		col.add_child(pair[1])
 
@@ -561,28 +519,15 @@ func _build_nav() -> void:
 	for info: Array in NAV:
 		var b := NavButton.new(info[1], info[2])
 		b.pressed.connect(func() -> void:
-			if _busy:
+			if _shop.busy:
 				return
 			sound.emit(&"tick", 1.0)
 			go_to(info[0]))
 		row.add_child(b)
 		_nav_buttons[info[0]] = b
 	# A red dot with the number of free toolboxes.
-	_badge = _red_dot("1")
+	_badge = UiKit.red_dot("1")
 	_nav_buttons[Page.SHOP].add_child(_badge)
-
-
-func _red_dot(words: String) -> Control:
-	var dot := UiKit.card(Palette.RED, 3)
-	dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	dot.offset_left = -40
-	dot.offset_right = -4
-	dot.offset_top = 2
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var many := UiKit.text(words, 20)
-	many.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dot.add_child(many)
-	return dot
 
 
 func _build_garage(box: Control) -> void:
@@ -613,42 +558,6 @@ func _build_garage(box: Control) -> void:
 	_grid.add_theme_constant_override("v_separation", 8)
 	UiKit.finger_scroll(scroll, _grid)
 	scroll.add_child(_grid)
-
-
-func _build_shop(box: Control) -> void:
-	_reveal = VBoxContainer.new()
-	_reveal.add_theme_constant_override("separation", 8)
-	box.add_child(_reveal)
-	# The chances, so everybody knows what to expect.
-	var odds := HBoxContainer.new()
-	odds.add_theme_constant_override("separation", 6)
-	box.add_child(odds)
-	_odds = odds
-	for r in 4:
-		var chip := PanelContainer.new()
-		chip.add_theme_stylebox_override("panel", UiTheme.blob(Catalog.RARITY_COLORS[r], 16, 6))
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var label := UiKit.text("%s\n%d%%" % [Catalog.RARITY_NAMES[r], Catalog.ODDS[r]], 18, Palette.WHITE)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		chip.add_child(label)
-		odds.add_child(chip)
-	_open = UiKit.button("", 40, UiKit.GREEN, _press_open)
-	_open.custom_minimum_size.y = 124
-	box.add_child(_open)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
-	row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_open.add_child(row)
-	var icon := UiKit.picture("toolbox")
-	icon.custom_minimum_size = Vector2(96, 96)
-	row.add_child(icon)
-	_price_coin = UiKit.picture("coin")
-	_price_coin.custom_minimum_size = Vector2(54, 54)
-	row.add_child(_price_coin)
-	_price = UiKit.text("", 42, Palette.WHITE)
-	row.add_child(_price)
 
 
 func _process(dt: float) -> void:
