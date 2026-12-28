@@ -33,12 +33,10 @@ var _pos := PackedVector3Array()
 var _fwd := PackedVector3Array()
 var _side := PackedVector3Array()
 var _seg := 1.0
-var _bump := FastNoiseLite.new()
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	_bump.frequency = 0.035
 	_basic_meshes = { _K.PAD: _pad_mesh() }
 
 
@@ -99,15 +97,15 @@ func animate(time: float) -> void:
 				var model: Node3D = f.node.get_child(0)
 				model.rotation = Vector3(sin(time * 9.0 + f.id) * 0.006, 0, sin(time * 7.0 + f.id * 2.0) * 0.012) * rolling
 			_K.BARREL:
-				f.node.transform = sample(f.position_now(), f.lane * LANE_WIDTH, 0.7)
-				f.node.rotate_object_local(Vector3.RIGHT, f.awake * TrackFeature.ROLL_DISTANCE / 0.62)
+				f.node.transform = sample(f.position_now(), f.lane * LANE_WIDTH, 0.6)
+				f.node.rotate_object_local(Vector3.RIGHT, f.awake * TrackFeature.ROLL_DISTANCE / 0.6)
 			_K.BOOM:
 				# Shivers while it waits, then swings down across its lane.
 				var shake := sin(time * 40.0) * 0.04 if f.awake < 0.02 else 0.0
 				f.moving_part.rotation.z = -PI * 0.5 * (1.0 - ease(f.awake, 2.0)) + shake
 			_K.BOLLARDS:
 				# The tips peek out of the road, so sharp drivers can spot them.
-				f.moving_part.position.y = -1.86 + 1.86 * f.awake + 0.04 * sin(time * 12.0)
+				f.moving_part.position.y = -1.9 + 1.9 * f.awake + 0.04 * sin(time * 12.0)
 			_K.ITEM:
 				f.node.visible = not f.is_gone(time)
 				f.node.transform = sample(f.distance, f.lane * LANE_WIDTH, f.base + 1.05 + sin(time * 3.0 + f.lane) * 0.15)
@@ -122,13 +120,13 @@ func animate(time: float) -> void:
 ## yellow headlights = coming at you, red = driving along with you.
 func _traffic_lights(f: TrackFeature) -> Node3D:
 	var bus := f.kind == _K.BUS
-	var wide := 0.88 if bus else 0.68
-	var up := 0.82 if bus else 0.66
-	var front := -(f.half_length + 0.06)
-	var m := LowPoly.new()
+	var wide := 0.8 if bus else 0.6
+	var up := 0.7
+	var front := -(f.half_length + 0.05)
+	var m := Blocks.new()
 	for s: float in [-wide, wide]:
-		m.tube(Vector3(s, up, front), 0.24, 0.2, 0.1, 10, Color("fff3a8"), Basis(Vector3.RIGHT, PI * 0.5))
-		m.box(Vector3(s, up, -front), Vector3(0.36, 0.22, 0.08), Color("ff3030"))
+		m.box(Vector3(s, up, front), Vector3(0.4, 0.4, 0.1), Color("fff3a8"))
+		m.box(Vector3(s, up, -front), Vector3(0.4, 0.2, 0.1), Color("ff3030"))
 	return m.node(Palette.bright())
 
 
@@ -200,7 +198,7 @@ func _bake_frames() -> void:
 # --- Road and ground ----------------------------------------------------------------
 
 func _build_road(from: float, to: float) -> void:
-	var m := LowPoly.new()
+	var m := Blocks.new()
 	const STEP := 2.0
 	for i in ceili((to - from) / STEP):
 		var a := sample(from + i * STEP)
@@ -228,7 +226,7 @@ func _build_road(from: float, to: float) -> void:
 
 
 func _build_line(at: float) -> void:
-	var m := LowPoly.new()
+	var m := Blocks.new()
 	for row in 3:
 		for c in 12:
 			var x := -ROAD_HALF + c * 0.7
@@ -238,12 +236,12 @@ func _build_line(at: float) -> void:
 	_world.add_child(m.node())
 
 
-func _strip(m: LowPoly, a: Transform3D, b: Transform3D, x0: float, x1: float, y: float, col: Color, up: Vector3) -> void:
+func _strip(m: Blocks, a: Transform3D, b: Transform3D, x0: float, x1: float, y: float, col: Color, up: Vector3) -> void:
 	m.quad(a * Vector3(x0, y, 0), b * Vector3(x0, y, 0), b * Vector3(x1, y, 0), a * Vector3(x1, y, 0), col, up)
 
 
 func _build_crosswalk(at: float) -> void:
-	var m := LowPoly.new()
+	var m := Blocks.new()
 	for i in 9:
 		var x := -ROAD_HALF + 0.55 + i * 0.9
 		var a := sample(at)
@@ -260,14 +258,14 @@ func _ground_point(i: int, sideways: float) -> Vector3:
 
 
 func _build_ground(from: float, to: float) -> void:
-	var m := LowPoly.new()
+	var m := Blocks.new()
 	var lots: Array[Color] = [Palette.LOT, Palette.LOT, Palette.LOT_ALT]
 	var slices := ceili((to - from) / 8.0)
 	var last_row: Array[Vector3] = []
 	for s in slices + 1:
 		var i := clampi(int((lerpf(from, to, float(s) / slices) + RUN_IN) / _seg), 0, _pos.size() - 1)
 		var row: Array[Vector3] = []
-		for x: float in [-300.0, -130.0, -55.0]: # Far hills on the left...
+		for x: float in [-300.0, -130.0, -55.0]: # Flat land far away on the left...
 			row.append(_far_point(i, x))
 		for x: float in [-24.0, -17.0, -12.0, -8.0, -4.8, 4.8, 8.0, 12.0, 17.0, 24.0]:
 			row.append(_ground_point(i, x))
@@ -279,17 +277,14 @@ func _build_ground(from: float, to: float) -> void:
 				var col := lots[h % lots.size()]
 				# The strip under the road sits a little lower so it never pokes through.
 				var drop := Vector3.ZERO if r != 7 else Vector3.DOWN * 0.6
-				m.tri(last_row[r] + drop, row[r] + drop, row[r + 1] + drop, col, Vector3.UP)
-				m.tri(last_row[r] + drop, row[r + 1] + drop, last_row[r + 1] + drop, col, Vector3.UP)
+				m.quad(last_row[r] + drop, row[r] + drop, row[r + 1] + drop, last_row[r + 1] + drop, col, Vector3.UP)
 		last_row = row
 	_world.add_child(m.node())
 
 
 func _far_point(i: int, x: float) -> Vector3:
 	var edge := _ground_point(i, signf(x) * 24.0)
-	var p := Vector3(edge.x + x - signf(x) * 24.0, 0, edge.z)
-	p.y = 2.0 + maxf(0.0, _bump.get_noise_2d(p.x * 0.4, p.z * 0.4)) * absf(x) * 0.22
-	return p
+	return Vector3(edge.x + x - signf(x) * 24.0, 2.0, edge.z)
 
 
 # --- Obstacles, pads, ramps -----------------------------------------------------------
@@ -319,6 +314,8 @@ func add_feature(f: TrackFeature) -> void:
 		else:
 			model = Models.make(MODEL_NAMES[f.kind])
 		root.add_child(model)
+		if f.kind == _K.OIL or f.kind == _K.SPILL:
+			model.position.y = -0.14 # Puddles are sunk into the road.
 		for part: String in ["Arm", "Jack"]:
 			if model.has_node(part):
 				f.moving_part = model.get_node(part)
@@ -337,12 +334,12 @@ func remove_feature(feature_id: int) -> void:
 
 
 func _pad_mesh() -> ArrayMesh:
-	var m := LowPoly.new()
-	m.box(Vector3(0, 0.03, 0), Vector3(2.3, 0.06, 3.4), Palette.BLUE)
-	for i in 3:
-		var z := 1.1 - i * 1.05
-		for s: float in [-1.0, 1.0]:
-			m.quad(Vector3(0, 0.08, z - 0.75), Vector3(s * 0.95, 0.08, z), Vector3(s * 0.95, 0.08, z + 0.45), Vector3(0, 0.08, z - 0.3), Palette.GLOW, Vector3.UP)
+	var m := Blocks.new()
+	m.box(Vector3(0, 0.03, 0), Vector3(2.4, 0.06, 3.6), Palette.BLUE)
+	for i in 3: # Stepped arrows.
+		for k in 5:
+			for s: float in [-1.0, 1.0]:
+				m.box(Vector3(s * (0.1 + k * 0.2), 0.08, -1.1 + i * 1.2 + k * 0.2), Vector3(0.2, 0.04, 0.6), Palette.GLOW)
 	return m.build(Palette.pad())
 
 
@@ -370,7 +367,7 @@ func _build_props() -> void:
 	while d < to + 200.0:
 		var middle := sample(d).origin
 		var at := Vector3(middle.x + _rng.randf_range(-130, 130), _rng.randf_range(58, 84), middle.z - maxf(0.0, d - to))
-		clouds.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.8, 1.8)), at))
+		clouds.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * _rng.randi_range(1, 2)), at))
 		d += 60.0
 	_scatter(_cloud_mesh(), clouds, false)
 	for at: float in [0.0, length]:
@@ -387,7 +384,7 @@ func _beside(distance: float, side: float, out: float, lift := CURB_HEIGHT) -> T
 
 
 func _build_houses(from: float, to: float, side: float) -> void:
-	const KINDS := { "bld_shop": 10.0, "bld_brownstone": 9.0, "bld_office": 11.0, "bld_garage": 12.0 }
+	const KINDS := { "bld_shop": 10.4, "bld_market": 9.2, "bld_brownstone": 9.2, "bld_office": 11.2, "bld_garage": 12.4 }
 	var spots := {}
 	var d := from + _rng.randf_range(0.0, 6.0)
 	var last := ""
@@ -410,32 +407,38 @@ func _build_houses(from: float, to: float, side: float) -> void:
 
 
 func _build_street_things(from: float, to: float, side: float) -> void:
-	var lamps: Array[Transform3D] = []
-	var trees: Array[Transform3D] = []
-	var hydrants: Array[Transform3D] = []
-	var benches: Array[Transform3D] = []
+	var spots := {}
+	var put := func(model: String, at: float, out: float, facing := "road") -> void:
+		var spot := _beside(at, side, out)
+		if facing == "road": # Turn its front (+Z) to the street.
+			spot.basis = spot.basis.rotated(Vector3.UP, PI * 0.5)
+		elif facing == "drivers" and side > 0.0:
+			spot.basis = spot.basis.rotated(Vector3.UP, PI)
+		if not spots.has(model):
+			spots[model] = [] as Array[Transform3D]
+		spots[model].append(spot)
+	# Things by the curb, and things against the houses.
+	const CURB_THINGS: Array[String] = ["bench", "planter", "hydrant", "sign_walk", "sign_warn", "sign_way", "tree"]
+	const SHOP_THINGS: Array[String] = ["cafe", "stall", "fruit", "bench", "planter", "cafe"]
 	var d := from + (0.0 if side < 0.0 else 15.0)
 	while d < to:
-		lamps.append(_beside(d, side, ROAD_HALF + 0.9))
-		trees.append(_beside(d + 10.0, side, ROAD_HALF + 1.6))
-		if _rng.randf() < 0.6:
-			trees.append(_beside(d + 20.0, side, ROAD_HALF + 1.6))
-		else:
-			var seat := _beside(d + 20.0, side, ROAD_HALF + 2.6)
-			seat.basis = seat.basis.rotated(Vector3.UP, PI * 0.5)
-			benches.append(seat)
-		if _rng.randf() < 0.5:
-			hydrants.append(_beside(d + 5.0, side, ROAD_HALF + 0.9))
+		put.call("street_lamp", d, ROAD_HALF + 0.9, "lamp")
+		put.call("tree", d + 10.0, ROAD_HALF + 1.7)
+		for at: float in [5.0, 15.0, 20.0, 25.0]:
+			if _rng.randf() < 0.62:
+				var what: String = CURB_THINGS[_rng.randi() % CURB_THINGS.size()]
+				put.call(what, d + at, ROAD_HALF + (1.7 if what == "tree" else 1.0), "drivers" if what.begins_with("sign") else "road")
+		for at: float in [6.0, 18.0]:
+			if _rng.randf() < 0.55:
+				put.call(SHOP_THINGS[_rng.randi() % SHOP_THINGS.size()], d + at + _rng.randf_range(-2.0, 2.0), ROAD_HALF + 3.1)
 		d += 30.0
-	_scatter(Models.mesh("street_lamp"), lamps)
-	_scatter(Models.mesh("tree"), trees)
-	_scatter(Models.mesh("hydrant"), hydrants)
-	_scatter(Models.mesh("bench"), benches)
+	for model: String in spots:
+		_scatter(Models.mesh(model), spots[model])
 
 
 ## Hazy towers far away, so the city never seems to end.
 func _build_skyline(from: float, to: float) -> void:
-	var tower := LowPoly.new().box(Vector3(0, 0.5, 0), Vector3.ONE, Palette.SKYLINE)
+	var tower := Blocks.new().box(Vector3(0, 0.5, 0), Vector3.ONE, Palette.SKYLINE)
 	for i in 5:
 		tower.box(Vector3(0, 0.2 + i * 0.16, 0), Vector3(1.01, 0.05, 1.01), Palette.SKYLINE.lightened(0.22))
 	var spots: Array[Transform3D] = []
@@ -477,12 +480,12 @@ func _scatter(mesh: ArrayMesh, spots: Array[Transform3D], shadows := true) -> vo
 
 
 func _build_gate(at: float) -> void:
-	var m := LowPoly.new()
+	var m := Blocks.new()
 	var w := ROAD_HALF + 1.3
 	for s: float in [-1.0, 1.0]:
 		for i in 6:
 			m.box(Vector3(s * w, 0.55 + i * 1.1, 0), Vector3(0.8, 1.1, 0.8), Palette.RED if i % 2 == 0 else Palette.CREAM)
-		m.ball(Vector3(s * w, 7.4, 0), Vector3.ONE * 0.85, Palette.YELLOW, 8, 5)
+		m.box(Vector3(s * w, 7.4, 0), Vector3(1.2, 1.2, 1.2), Palette.YELLOW)
 	for row in 2:
 		for c in 14:
 			var cell := w * 2.0 / 14.0
@@ -493,8 +496,9 @@ func _build_gate(at: float) -> void:
 
 
 func _cloud_mesh() -> ArrayMesh:
-	var m := LowPoly.new()
-	m.ball(Vector3(0, 0, 0), Vector3(5, 2.6, 3.4), Palette.WHITE, 8, 5)
-	m.ball(Vector3(4.2, -0.5, 0.4), Vector3(3.4, 1.8, 2.6), Palette.WHITE, 7, 5)
-	m.ball(Vector3(-4.0, -0.4, -0.3), Vector3(3.2, 1.9, 2.4), Palette.WHITE, 7, 5)
+	var m := Blocks.new()
+	m.box(Vector3.ZERO, Vector3(12, 2, 6), Palette.WHITE)
+	m.box(Vector3(1, 2, 0), Vector3(8, 2, 4), Palette.WHITE)
+	m.box(Vector3(0, 4, 0), Vector3(4, 2, 2), Palette.WHITE)
+	m.box(Vector3(-7, 0, 1), Vector3(2, 2, 2), Palette.WHITE)
 	return m.build()

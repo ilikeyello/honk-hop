@@ -34,6 +34,7 @@ const SWITCHES := {
 	"items_on": ["Power-ups *", true],
 	"bot_items": ["Bots use power-ups", true],
 	"same_track": ["Same track every race *", false],
+	"big_heads": ["Big driver heads in cars", false],
 	"free_coins": ["Unlimited coins", false],
 	"show_stats": ["Show numbers on screen", false],
 }

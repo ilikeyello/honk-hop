@@ -13,7 +13,7 @@ var _last := {} # Racer id -> distance of its last flame.
 
 
 func _ready() -> void:
-	var flame := LowPoly.new().tube(Vector3(0, 0.3, 0), 0.2, 0.0, 0.6, 5, Palette.ORANGE).tube(Vector3(0, 0.2, 0.05), 0.13, 0.0, 0.42, 5, Palette.YELLOW)
+	var flame := Blocks.new().box(Vector3(0, 0.1, 0), Vector3(0.4, 0.2, 0.4), Palette.ORANGE).box(Vector3(0, 0.3, 0), Vector3(0.2, 0.2, 0.2), Palette.YELLOW)
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = flame.build(Palette.bright())
@@ -34,8 +34,8 @@ func burn(racer: int, distance: float, kart: Transform3D) -> void:
 	if absf(distance - _last.get(racer, -99.0)) < SPACING:
 		return
 	_last[racer] = distance
-	for side: float in [-0.8, 0.8]:
-		_spots[_next] = kart * Transform3D(Basis.IDENTITY, Vector3(side, 0.02, 1.0))
+	for side: float in [-0.6, 0.6]:
+		_spots[_next] = kart * Transform3D(Basis.IDENTITY, Vector3(side, 0.02, 1.2))
 		_ages[_next] = 0.0
 		_next = (_next + 1) % COUNT
 

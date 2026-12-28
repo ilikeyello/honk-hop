@@ -26,20 +26,23 @@ func _initialize() -> void:
 	photo.add_child(camera)
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for id: String in Catalog.all_ids() + ["toolbox"]:
+	var goodies := Items.MODELS.duplicate()
+	goodies.append("coin")
+	for id: String in Catalog.all_ids() + ["toolbox"] + Array(goodies):
 		if not only.is_empty() and not only.has(id):
 			continue
 		var item := Catalog.find(id)
 		var look := Catalog.look("car_formula", "wheel_classic", "red", "driver_rookie")
 		var thing: Node3D
-		var eye := Vector3(-3.7, 3.0, -7.4) # Things face -Z.
-		var at := Vector3(0, 0.66, 0)
+		var eye := Vector3(-4.6, 4.4, -7.3) # Things face -Z.
+		var at := Vector3(0, 0.5, 0)
 		match item.get("kind", ""):
 			"body":
 				look.car = id
 				thing = Models.car(look)
-				at.y = 0.82
-				eye *= 1.02
+				if id in ["car_icecream", "car_monster"]:
+					at.y = 1.1
+					eye *= 1.12
 			"paint":
 				look.Paint = item.Paint
 				look.Trim = item.Trim
@@ -47,28 +50,33 @@ func _initialize() -> void:
 			"wheels":
 				thing = Node3D.new()
 				var tyre: MeshInstance3D
-				if id == "wheel_classic":
-					tyre = Models.make("car_formula").get_node("WheelRL").duplicate()
-					tyre.position = Vector3.ZERO
-				else:
-					tyre = MeshInstance3D.new()
-					tyre.mesh = Models.mesh(id)
+				tyre = MeshInstance3D.new()
+				tyre.mesh = Models.mesh(id + "_big") # More voxels to look at.
 				tyre.rotation.y = PI * 0.5
 				thing.add_child(tyre)
 				at = Vector3.ZERO
-				eye = Vector3(-1.2, 0.75, -2.6)
+				eye = Vector3(-1.8, 1.2, -3.0)
 			"driver", "style":
 				look.driver = item.get("driver", id)
 				look.style = id if item.kind == "style" else ""
 				thing = Models.driver(look, true)
 				for part: String in ["Happy", "Sad"]:
 					thing.get_node(part).visible = part == "Happy"
-				at = Vector3(0, 1.22, 0)
-				eye = Vector3(-1.3, 1.8, -5.0)
-			_:
+				at = Vector3(0, 2.45, 0)
+				eye = Vector3(-2.4, 3.6, -7.9)
+			_ when id == "toolbox":
 				thing = Models.make("toolbox")
-				at = Vector3(0, 0.62, 0)
-				eye = Vector3(-2.8, 2.7, -5.8)
+				at = Vector3(0, 1.1, 0)
+				eye = Vector3(-4.5, 4.6, -8.6)
+			_:
+				thing = Node3D.new()
+				var goody := Models.make(id)
+				thing.add_child(goody)
+				goody.rotation.y = 0.0 if id in ["glove", "hook"] else PI # Seen from the front.
+				if id == "rocket":
+					goody.rotation = Vector3(0, -PI * 0.5, 0)
+				at = _middle(goody)
+				eye = at + Vector3(-1.5, 1.7, -4.0).normalized() * _size(goody) * 2.6
 		photo.add_child(thing)
 		camera.look_at_from_position(eye, at, Vector3.UP)
 		for i in 3:
@@ -77,3 +85,19 @@ func _initialize() -> void:
 		thing.queue_free()
 		await process_frame
 	quit()
+
+
+func _bounds(thing: Node3D) -> AABB:
+	var all := AABB()
+	for mi: MeshInstance3D in thing.find_children("*", "MeshInstance3D", true, false):
+		var box := thing.transform * (mi.transform * mi.mesh.get_aabb())
+		all = box if all.size == Vector3.ZERO else all.merge(box)
+	return all
+
+
+func _middle(thing: Node3D) -> Vector3:
+	return _bounds(thing).get_center()
+
+
+func _size(thing: Node3D) -> float:
+	return _bounds(thing).size.length()

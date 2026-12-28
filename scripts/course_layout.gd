@@ -5,7 +5,7 @@ class_name CourseLayout
 const K := TrackFeature.Kind
 const FIRST_ROW := 60.0
 const LAST_ROW := 45.0       ## Free road before the finish line.
-const ROOF := 2.9            ## On top of a bus.
+const ROOF := 2.8            ## On top of a bus.
 const GO := 1                ## Drives along with you.
 const COME := -1             ## Drives towards you!
 

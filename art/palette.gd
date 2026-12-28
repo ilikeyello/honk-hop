@@ -34,12 +34,12 @@ static var _pad: StandardMaterial3D
 static var _shadow: StandardMaterial3D
 
 
-## Lit, matte, flat-shaded (normals come from LowPoly). Used by nearly everything.
+## Lit, matte, flat-shaded (normals come from Blocks). Used by nearly everything.
 static func flat() -> StandardMaterial3D:
 	if _flat == null:
 		_flat = _vertex_painted()
 		_flat.roughness = 0.85
-		_flat.metallic_specular = 0.2
+		_flat.metallic_specular = 0.1
 	return _flat
 
 
@@ -76,7 +76,7 @@ static func _vertex_painted() -> StandardMaterial3D:
 
 
 ## Colours of the Blender models, by material name. This is the only list:
-## tools/blender/build_assets.py reads these same lines.
+## tools/blender/voxels.py reads these same lines.
 const BLENDER := {
 	# Repainted per car / driver:
 	"Paint": Color("ee3d3a"),
@@ -147,7 +147,7 @@ static func solid(color: Color, glowing := false) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = color
 		m.roughness = 0.85
-		m.metallic_specular = 0.2
+		m.metallic_specular = 0.1
 		if glowing:
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_solids[key] = m

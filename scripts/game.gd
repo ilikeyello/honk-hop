@@ -84,6 +84,8 @@ func _ready() -> void:
 	_debug.unlock_all.connect(SaveData.unlock_all)
 	_debug.lock_all.connect(SaveData.start_over)
 	_debug.closed.connect(func() -> void:
+		for kart in _karts:
+			kart.redress()
 		if in_menu:
 			_menu.refresh())
 	sim.happened.connect(_on_happened)
@@ -327,12 +329,12 @@ func _draw_attacks(t: float) -> void:
 		var x := (float(a.aim) if a.dodged else _karts[a.target].lane_visual) * Track.LANE_WIDTH # Dodged = flies on in the old lane.
 		var from_x := _karts[a.owner].lane_visual * Track.LANE_WIDTH
 		var height := target.height + 0.9
-		var size := 1.5
+		var size := 1.0
 		var model: Node3D = _flying[a.id]
 		match a.kind:
 			Items.Kind.DRONE: # Flies in high, then hangs over its victim.
 				height += lerpf(7.0, 2.2, smoothstep(0.0, 0.8, k)) + sin(_clock * 6.0) * 0.12
-				size = 1.7
+				size = 1.2
 			Items.Kind.PAINT: # A big lob.
 				height += sin(k * PI) * 6.0
 		model.transform = _track.sample(lerpf(a.from, there, k), lerpf(from_x, x, smoothstep(0.0, 0.6, k)), height).scaled_local(Vector3.ONE * size)

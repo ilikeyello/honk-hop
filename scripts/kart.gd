@@ -13,6 +13,7 @@ var _flames: Node3D
 var _car: Node3D
 var _driver: Node3D
 var _look := {}
+var _big_head := false
 var _rocket: Node3D
 var _bubble: Node3D
 var _springs: Node3D
@@ -40,24 +41,25 @@ func _ready() -> void:
 	_build_effects()
 
 	_stars = Node3D.new()
-	_stars.position.y = 2.5
+	_stars.position.y = 2.0
 	_rig.add_child(_stars)
-	for i in 5:
-		var s := LowPoly.new().star(0.3, 0.09, Palette.YELLOW if i % 2 == 0 else Palette.WHITE).node(Palette.bright())
-		s.position = Vector3(cos(TAU * i / 5.0), 0, sin(TAU * i / 5.0)) * 0.95
+	for i in 4:
+		var s := Fx.star_mesh(Palette.YELLOW if i % 2 == 0 else Palette.WHITE).node(Palette.bright())
+		s.position = Vector3(cos(TAU * i / 4.0), 0, sin(TAU * i / 4.0))
 		_stars.add_child(s)
 	_stars.visible = false
 
-	_shadow = LowPoly.new().tube(Vector3.ZERO, 0.95, 0.95, 0.01, 12, Palette.INK).node(Palette.shadow())
+	_shadow = Blocks.new().box(Vector3.ZERO, Vector3(1.6, 0.01, 3.2), Palette.INK).node(Palette.shadow())
 	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_shadow)
 
 
 ## Puts a driver in a car. See Catalog.look() for what `look` holds.
 func dress(look: Dictionary) -> void:
-	if look == _look:
+	if look == _look and _big_head == Tuning.on("big_heads"):
 		return
 	_look = look
+	_big_head = Tuning.on("big_heads")
 	if _car:
 		_car.free()
 	_car = Models.car(look)
@@ -69,6 +71,12 @@ func dress(look: Dictionary) -> void:
 	_wheels.clear()
 	for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
 		_wheels.append(_car.get_node(part))
+
+
+## Changes the driver's head when the debug switch was used.
+func redress() -> void:
+	if _car:
+		dress(_look)
 
 
 ## Snap everything back for a new race.
@@ -198,15 +206,15 @@ func _animate_rig(s: RacerState, dt: float) -> void:
 		_rig.rotation.z += sin(_wobble * 24.0) * 0.3 * _wobble
 		_rig.rotation.x += cos(_wobble * 19.0) * 0.1 * _wobble
 	if s.effects & RacerState.Effect.SPRINGS:
-		_rig.position.y += 0.34
+		_rig.position.y += 0.4
 	if s.effects & 1: # Barrel roll as the rocket starts and stops.
 		_rig.rotation.z += sin(_clock * 6.0) * 0.15
 
 
 func _animate_bits(s: RacerState, dt: float) -> void:
-	_roll -= s.speed * dt / 0.5
-	for i in _wheels.size():
-		_wheels[i].basis = Basis(Vector3.BACK, sin(_clock * 13.0 + i * 1.9) * 0.1) * Basis(Vector3.RIGHT, _roll)
+	_roll -= s.speed * dt * 0.5
+	for wheel in _wheels: # Block wheels turn in quarter steps, so they stay on the grid.
+		wheel.basis = Basis(Vector3.RIGHT, floorf(_roll) * PI * 0.5)
 
 	var crashed := s.state == RacerState.State.FLAT
 	var spinning := s.state == RacerState.State.SPIN
@@ -228,7 +236,7 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 	_springs.visible = s.effects & RacerState.Effect.SPRINGS
 	_springs.scale.y = 1.0 if s.grounded else 1.0 + clampf(s.vertical_speed * 0.05, 0.0, 0.7)
 	_magnet.visible = s.effects & RacerState.Effect.MAGNET
-	_magnet.position.y = 2.75 + sin(_clock * 5.0) * 0.1
+	_magnet.position.y = 2.1 + sin(_clock * 5.0) * 0.1
 	_magnet.rotation.y = sin(_clock * 3.0) * 0.5
 	_paint.visible = s.effects & RacerState.Effect.PAINT
 	_bubble.scale = Vector3.ONE * (1.0 + 0.04 * sin(_clock * 8.0))
@@ -240,42 +248,42 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 
 func _build_effects() -> void:
 	_flames = Node3D.new()
-	_flames.position = Vector3(0, 0.5, 1.2)
-	var f := LowPoly.new()
-	var back := Basis(Vector3.RIGHT, PI * 0.5)
-	for s: float in [-0.22, 0.22]:
-		f.tube(Vector3(s, 0, 0.5), 0.17, 0.0, 1.0, 6, Palette.ORANGE, back)
-		f.tube(Vector3(s, 0.05, 0.36), 0.13, 0.0, 0.75, 6, Palette.YELLOW, back)
+	_flames.position = Vector3(0, 0.4, 1.6)
+	var f := Blocks.new()
+	for s: float in [-0.3, 0.3]:
+		f.box(Vector3(s, 0, 0.2), Vector3(0.4, 0.4, 0.4), Palette.YELLOW)
+		f.box(Vector3(s, 0, 0.6), Vector3(0.4, 0.4, 0.4), Palette.ORANGE)
+		f.box(Vector3(s, 0, 0.9), Vector3(0.2, 0.2, 0.2), Palette.RED)
 	_flames.add_child(f.node(Palette.bright()))
 	_rig.add_child(_flames)
 
 	_rocket = Models.make("rocket")
-	_rocket.position = Vector3(0, 0.1, 0)
-	_rocket.scale = Vector3.ONE * 1.25
+	_rocket.position.y = -0.3
 	_rig.add_child(_rocket)
 
-	_bubble = LowPoly.new().ball(Vector3(0, 0.85, 0), Vector3(1.45, 1.35, 1.9), Palette.GLOW, 12, 8).node(Palette.bubble())
+	_bubble = Blocks.new().cubes(Blocks.blob(Vector3i(12, 11, 20), Palette.GLOW), Models.VOXEL, Vector3(0.5, 3.5, 0.5)).node(Palette.bubble())
 	_bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rig.add_child(_bubble)
 
 	_springs = Node3D.new()
 	_rig.add_child(_springs)
-	for at: Vector3 in [Vector3(-0.8, -0.18, -0.9), Vector3(0.8, -0.18, -0.9), Vector3(-0.8, -0.18, 0.9), Vector3(0.8, -0.18, 0.9)]:
-		var coil := MeshInstance3D.new()
-		coil.mesh = Models.mesh("spring")
-		coil.position = at
-		coil.scale = Vector3(0.62, 0.42, 0.62)
-		_springs.add_child(coil)
+	for x: float in [-0.6, 0.6]:
+		for z: float in [-0.9, 0.9]:
+			var coil := MeshInstance3D.new()
+			coil.mesh = Models.mesh("spring_small")
+			coil.position = Vector3(x, -0.4, z)
+			_springs.add_child(coil)
 
-	_magnet = Models.make("magnet")
+	_magnet = Models.make("magnet_small")
 	_rig.add_child(_magnet)
 
 	_paint = Node3D.new()
 	_rig.add_child(_paint)
-	var blobs := LowPoly.new()
-	blobs.ball(Vector3(0.12, 1.75, 0.0), Vector3(0.5, 0.2, 0.5), Palette.PURPLE, 8, 5)
-	blobs.ball(Vector3(-0.3, 1.45, 0.25), Vector3(0.22, 0.32, 0.2), Palette.LIME, 7, 5)
-	blobs.ball(Vector3(0.3, 0.95, 0.75), Vector3(0.34, 0.14, 0.3), Palette.PINK, 7, 5)
+	var blobs := Blocks.new()
+	blobs.box(Vector3(0, 1.3, 0), Vector3(1.0, 0.2, 1.0), Palette.PURPLE)
+	blobs.box(Vector3(0.5, 1.1, 0.1), Vector3(0.2, 0.6, 0.4), Palette.PURPLE)
+	blobs.box(Vector3(-0.3, 1.0, 0.5), Vector3(0.6, 0.6, 0.2), Palette.LIME)
+	blobs.box(Vector3(0.2, 0.7, 1.2), Vector3(0.6, 0.2, 0.6), Palette.PINK)
 	_paint.add_child(blobs.node())
 
 	_wind = SpeedFx.new()

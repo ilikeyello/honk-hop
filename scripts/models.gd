@@ -3,10 +3,12 @@ class_name Models
 ## Materials are matched by NAME ("Paint", "Trim", "Tyre"...), so any new car or
 ## driver works with every colour scheme.
 ##
-## Each part is baked into one mesh with painted corners plus a soft dark-to-light
-## fade from the ground up. That keeps the look consistent and is cheap on phones.
+## Each part is baked into one mesh with flat colours, which is cheap on phones.
 
 const FOLDER := "res://art/models/%s.glb"
+## Size of one voxel in metres. It is the same for EVERYTHING in the game: cars,
+## people, houses. (In Blender one voxel is one whole unit.)
+const VOXEL := 0.2
 
 static var _baked := {}
 
@@ -14,6 +16,9 @@ static var _baked := {}
 ## `colors` swaps colours, e.g. { "Paint": Color.RED }.
 static func make(model: String, colors := {}) -> Node3D:
 	var node: Node3D = load(FOLDER % model).instantiate()
+	for part: Node3D in node.find_children("*", "Node3D", true, false):
+		part.position *= VOXEL
+		part.owner = null
 	for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 		var key := [model, mi.name, _paint_key(colors)]
 		if not _baked.has(key):
@@ -25,35 +30,44 @@ static func make(model: String, colors := {}) -> Node3D:
 ## A racer's car: body, paint and wheels. `look` comes from Catalog.look().
 static func car(look: Dictionary) -> Node3D:
 	var node := make(look.car, look)
-	if look.wheels == "wheel_classic":
-		return node
-	for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
-		var old: MeshInstance3D = node.get_node(part)
-		var size := old.mesh.get_aabb().size
-		var tyre := MeshInstance3D.new()
-		tyre.mesh = mesh(look.wheels)
-		tyre.scale = Vector3(size.x / 0.5, size.y / 0.8, size.z / 0.8) # Same size as the normal ones.
-		old.mesh = null
-		old.add_child(tyre)
+	if look.wheels != "wheel_classic":
+		for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
+			(node.get_node(part) as MeshInstance3D).mesh = mesh(look.wheels + ("_big" if look.car == "car_monster" else ""))
 	return node
 
 
-## Where a crown sits, measured from the chin.
-const HEAD_TOPS := { "driver_rookie": 0.82, "driver_chef": 1.24, "driver_viking": 0.95, "driver_froggy": 0.86, "driver_robo": 0.72, "driver_astro": 0.86 }
+## How many voxels above the chin a crown sits: [standing, in the car].
+const HAT_TOPS := { "driver_rookie": [9, 2], "driver_chef": [11, 3], "driver_viking": [10, 2], "driver_froggy": [10, 3], "driver_robo": [8, 2], "driver_astro": [9, 2] }
 
 
 ## A driver in their style. `standing` = out of the car, with arms and legs.
+## In the car you see a 2-voxel helmet, or the whole head with the debug switch.
 static func driver(look: Dictionary, standing := false) -> Node3D:
 	var style := Catalog.find(look.style)
-	var node := make(look.driver.replace("driver_", "stand_") if standing else look.driver, style.get("colors", {}))
+	var whole := standing or Tuning.on("big_heads")
+	var node := make(look.driver.replace("driver_", "stand_") if whole else look.driver, style.get("colors", {}))
+	if whole and not standing:
+		for part: String in ["ArmL", "ArmR", "LegL", "LegR", "Sad", "Torso"]:
+			node.get_node(part).free()
+		var head: Node3D = node.get_node("Head")
+		var smile: Node3D = node.get_node("Happy")
+		smile.reparent(head, false)
+		smile.position = Vector3.ZERO
+		head.position = Vector3.ZERO
+		var body := Node3D.new()
+		body.name = "Torso"
+		node.add_child(body)
 	for extra: String in style.get("extras", []):
+		if extra == "cape" and whole and not standing:
+			continue
 		var mi := MeshInstance3D.new()
-		mi.mesh = mesh("extra_" + extra)
+		mi.mesh = mesh("extra_" + extra + ("" if whole else "_mini"))
+		mi.scale = Vector3.ONE * 1.03 # Never exactly inside another block.
 		node.get_node("Torso" if extra == "cape" else "Head").add_child(mi)
 		if extra == "crown":
-			mi.position.y = HEAD_TOPS[look.driver]
-		elif extra == "cape" and standing:
-			mi.position.y = 0.15
+			mi.position.y = HAT_TOPS[look.driver][0 if whole else 1] * VOXEL
+		elif extra == "cape" and standing and look.driver == "driver_astro":
+			mi.position.z = 2.0 * VOXEL # Room for the backpack.
 	return node
 
 
@@ -79,16 +93,6 @@ static func _paint_key(colors: Dictionary) -> String:
 
 
 static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
-	var low := INF
-	var high := -INF
-	for part: Array in parts:
-		var box: AABB = part[1] * (part[0] as Mesh).get_aabb()
-		low = minf(low, box.position.y)
-		high = maxf(high, box.end.y)
-	if low < -3.0: # Buildings reach underground.
-		low = 0.0
-	var fade := clampf(high - low, 0.3, 4.0)
-
 	var out := ArrayMesh.new()
 	for glowing: bool in [false, true]:
 		var verts := PackedVector3Array()
@@ -107,10 +111,9 @@ static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
 				var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 				var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 				for i in index:
-					var at := where * v[i]
-					verts.append(at)
+					verts.append(where * v[i] * VOXEL)
 					normals.append(where.basis * n[i])
-					paint.append(color if glowing else color.darkened(0.2 * (1.0 - clampf((at.y - low) / fade, 0.0, 1.0))))
+					paint.append(color)
 		if verts.is_empty():
 			continue
 		var built := []

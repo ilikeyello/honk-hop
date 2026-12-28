@@ -14,10 +14,7 @@ var _clock := 0.0
 
 
 func _ready() -> void:
-	var m := LowPoly.new()
-	# A long thin leaf, crossed so it shows from every side. 1 m long.
-	for across: Vector3 in [Vector3.RIGHT, Vector3.UP]:
-		m.quad(Vector3(0, 0, -0.5), across * 0.5, Vector3(0, 0, 0.5), across * -0.5, Color.WHITE, across.cross(Vector3.BACK))
+	var m := Blocks.new().box(Vector3.ZERO, Vector3.ONE, Color.WHITE) # Stretched into long thin bars.
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
