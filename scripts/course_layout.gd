@@ -106,64 +106,80 @@ const HARD_ROUTES: Array = [
 
 
 static func make(length: float, course_seed: int) -> Array[TrackFeature]:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = course_seed
-	var amount := Tuning.num("obstacles")
-	var only := Tuning.pick("only_obstacle")
+	var maker := Maker.new(course_seed)
 	var features: Array[TrackFeature] = []
-	var decks: Array = [[], [], [], [], [], [], [], []]
-	var sources: Array = [EASY, MEDIUM, HARD, ROUTES, ROUTES + HARD_ROUTES, EASY_TRAFFIC, TRAFFIC, TRAFFIC + HARD_TRAFFIC]
-	var moving := Tuning.on("traffic_moves")
-	var at := FIRST_ROW
-	var piece_id := 0
-	var row_id := 0
-	while at < length - LAST_ROW:
+	while maker.at < length - LAST_ROW:
+		features.append_array(maker.next(maker.at / length, length - maker.at))
+	return features
+
+
+## Makes a course one piece at a time. A race makes them all at once, an
+## infinite run asks for the next one whenever the road ahead gets empty.
+class Maker:
+	var at := FIRST_ROW ## Where the next piece starts.
+	var _rng := RandomNumberGenerator.new()
+	var _amount := Tuning.num("obstacles")
+	var _only := Tuning.pick("only_obstacle")
+	var _moving := Tuning.on("traffic_moves")
+	var _decks: Array = [[], [], [], [], [], [], [], []]
+	var _sources: Array = [EASY, MEDIUM, HARD, ROUTES, ROUTES + HARD_ROUTES, EASY_TRAFFIC, TRAFFIC, TRAFFIC + HARD_TRAFFIC]
+	var _piece_id := 0
+	var _row_id := 0
+	var _next_id := 0
+
+	func _init(course_seed: int) -> void:
+		_rng.seed = course_seed
+
+	## `heat` = how hard: 0 is the start, 1 the end of a race. `left` = metres of
+	## road left: long pieces need room.
+	func next(heat: float, left := INF) -> Array[TrackFeature]:
+		var features: Array[TrackFeature] = []
 		var stage := 0
-		var heat := at / length # 0 at the start, 1 at the finish.
 		while stage < 2 and heat > STAGES[stage]:
 			stage += 1
-		var step := gap_at(heat, amount)
+		var step := CourseLayout.gap_at(heat, _amount)
 		var piece: Array = []
-		if piece_id % 7 == 2 or (piece_id % 7 == 6 and heat < 0.3):
+		if _piece_id % 7 == 2 or (_piece_id % 7 == 6 and heat < 0.3):
 			if Tuning.on("items_on"):
 				piece = [[-1, K.ITEM], [0, K.ITEM], [1, K.ITEM]]
 				step = maxf(step * 0.75, 18.0)
-		elif piece_id % 7 == 5 and at < length - 160.0 and only < 0:
-			piece = _draw(decks, 3 if stage < 2 else 4, sources, rng)
+		elif _piece_id % 7 == 5 and left > 160.0 and _only < 0:
+			piece = CourseLayout._draw(_decks, 3 if stage < 2 else 4, _sources, _rng)
 			step += 12.0 # A little room to land.
-		elif (piece_id % 7 == 1 or piece_id % 7 == 4) and at < length - 170.0 and only < 0 and amount > 0.0:
-			piece = _draw(decks, 5 + stage, sources, rng)
-		elif rng.randf() < amount:
-			piece = _single_kind_piece(only as TrackFeature.Kind, rng) if only >= 0 else _draw(decks, stage, sources, rng)
-		if at > FIRST_ROW and piece.any(func(item: Array) -> bool: return item[1] == K.BARREL and _along(item) < 1.0):
+		elif (_piece_id % 7 == 1 or _piece_id % 7 == 4) and left > 170.0 and _only < 0 and _amount > 0.0:
+			piece = CourseLayout._draw(_decks, 5 + stage, _sources, _rng)
+		elif _rng.randf() < _amount:
+			piece = CourseLayout._single_kind_piece(_only as TrackFeature.Kind, _rng) if _only >= 0 else CourseLayout._draw(_decks, stage, _sources, _rng)
+		if at > FIRST_ROW and piece.any(func(item: Array) -> bool: return item[1] == K.BARREL and CourseLayout._along(item) < 1.0):
 			at += TrackFeature.ROLL_DISTANCE * 0.8 # Barrels roll towards you.
-		var flip := -1 if rng.randf() < 0.5 else 1
+		var flip := -1 if _rng.randf() < 0.5 else 1
 		var ends := 0.0
 		piece = piece.duplicate()
-		if moving:
-			_add_convoys(piece, heat * amount, rng)
-		_fill(piece, heat, amount, moving, rng)
-		piece.sort_custom(func(a: Array, b: Array) -> bool: return _along(a) < _along(b))
+		if _moving:
+			CourseLayout._add_convoys(piece, heat * _amount, _rng)
+		CourseLayout._fill(piece, heat, _amount, _moving, _rng)
+		piece.sort_custom(func(a: Array, b: Array) -> bool: return CourseLayout._along(a) < CourseLayout._along(b))
 		var row_start := -INF
 		for item: Array in piece:
-			var along := _along(item)
-			var f := TrackFeature.new(features.size(), item[1], item[0] * flip, at + along, -1, item[3] if item.size() > 3 else 0.0)
-			f.piece = piece_id
-			if item.size() > 4 and moving:
+			var along := CourseLayout._along(item)
+			var f := TrackFeature.new(_next_id, item[1], item[0] * flip, at + along, -1, item[3] if item.size() > 3 else 0.0)
+			_next_id += 1
+			f.piece = _piece_id
+			if item.size() > 4 and _moving:
 				f.drive = item[4]
 				f.starts_at = at - TrackFeature.START_AHEAD
 			else:
 				# Things close together count as one row to dodge.
 				if along > row_start + 9.0:
 					row_start = along
-					row_id += 1
-				f.row = row_id
+					_row_id += 1
+				f.row = _row_id
 			features.append(f)
 			if along > 0.0:
 				ends = maxf(ends, along + f.half_length + (TrackFeature.DRIVE_DISTANCE if f.drive > 0 else 0.0))
 		at += ends + step
-		piece_id += 1
-	return features
+		_piece_id += 1
+		return features
 
 
 ## Metres between pieces at this part of the race.

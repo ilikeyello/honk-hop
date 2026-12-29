@@ -74,6 +74,7 @@ const COUNT_STEP := 0.85
 var racers: Array[RacerState] = []
 var features: Array[TrackFeature] = []
 var length := 1.0        ## Start line to finish line, in metres.
+var one_life := false    ## Infinite run: racer 0 is out after one crash.
 var countdown := 0.0
 var time := 0.0
 var running := false
@@ -113,7 +114,8 @@ class Attack:
 
 ## `spots` = place on the starting grid for each racer. Leave it out to start last.
 func setup(names: Array[String], track_features: Array[TrackFeature], race_length: float, race_seed := 1, spots: Array = []) -> void:
-	features = track_features.duplicate()
+	features.clear()
+	one_life = false
 	attacks.clear()
 	_movers.clear()
 	_rng.seed = race_seed
@@ -122,15 +124,7 @@ func setup(names: Array[String], track_features: Array[TrackFeature], race_lengt
 	_tick = 0
 	_row_ends.clear()
 	_row_counts.clear()
-	for f in features:
-		if f.drive != 0:
-			_movers.append(f)
-		if f.row >= _row_ends.size():
-			_row_ends.resize(f.row + 1)
-			_row_counts.resize(f.row + 1)
-		if f.row >= 0:
-			_row_ends[f.row] = maxf(_row_ends[f.row], f.distance + f.half_length + 1.5)
-			_row_counts[f.row] = _row_counts[f.row] or f.is_hazard()
+	add_features(track_features)
 	time = 0.0
 	running = false
 	finished_count = 0
@@ -147,6 +141,32 @@ func setup(names: Array[String], track_features: Array[TrackFeature], race_lengt
 		r.prev_distance = r.track_distance
 		racers.append(r)
 	_rank()
+
+
+## More road! An infinite run gets its course bit by bit.
+func add_features(more: Array[TrackFeature]) -> void:
+	features.append_array(more)
+	for f in more:
+		if f.drive != 0:
+			_movers.append(f)
+		if f.row >= _row_ends.size():
+			_row_ends.resize(f.row + 1)
+			_row_counts.resize(f.row + 1)
+		if f.row >= 0:
+			_row_ends[f.row] = maxf(_row_ends[f.row], f.distance + f.half_length + 1.5)
+			_row_counts[f.row] = _row_counts[f.row] or f.is_hazard()
+
+
+## Drops everything before this point. Returns the ids.
+func forget_before(distance: float) -> Array[int]:
+	var gone: Array[int] = []
+	for f: TrackFeature in features.duplicate():
+		if f.position_now() + f.half_length < distance:
+			gone.append(f.id)
+			features.erase(f)
+			_movers.erase(f)
+			_near.erase(f)
+	return gone
 
 
 func go() -> void:
@@ -209,7 +229,7 @@ func step(dt: float) -> void:
 		_find_near_features()
 	_tick += 1
 	_update_rubber_band()
-	_drive_traffic()
+	_drive_traffic(dt)
 	_wake_surprises(dt)
 	for r in racers:
 		if r.remote:
@@ -236,6 +256,12 @@ func step(dt: float) -> void:
 			finished_count += 1
 			r.place = finished_count
 			happened.emit(&"finish", r.id, -1)
+	if one_life and racers[0].state == RacerState.State.FLAT and racers[0].finish_time < 0.0:
+		var r := racers[0]
+		r.finish_time = time
+		r.speed = 0.0
+		r.stun_total = 5.0 # Nobody's in a hurry anymore.
+		happened.emit(&"over", 0, -1)
 	_rank()
 
 
@@ -633,7 +659,7 @@ func front_gap(f: TrackFeature, r: RacerState) -> float:
 
 
 ## Traffic pulls away when the first racer comes near.
-func _drive_traffic() -> void:
+func _drive_traffic(dt: float) -> void:
 	var first := racers[0].track_distance
 	for r in racers:
 		first = maxf(first, r.track_distance)
@@ -641,7 +667,7 @@ func _drive_traffic() -> void:
 	for f in _movers:
 		if f.started < 0.0 and first > f.starts_at:
 			f.started = time
-		f.drive_along(time, v)
+		f.drive_along(time, v, dt)
 
 
 ## Posts pop up, barriers fall and barrels roll when somebody gets close.

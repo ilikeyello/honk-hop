@@ -10,6 +10,7 @@ var _h := 0.0
 var _stretch := 0.0
 var _shake := 0.0
 var _punch := 0.0
+var close := false ## Infinite run: low and right behind you.
 
 
 func _ready() -> void:
@@ -18,6 +19,11 @@ func _ready() -> void:
 	near = 0.2
 	far = 600.0
 	current = true
+
+
+## Metres right of the middle of the road.
+func sideways() -> float:
+	return _x
 
 
 func shake(amount: float) -> void:
@@ -31,14 +37,14 @@ func punch(amount: float) -> void:
 ## `intro` goes 0 -> 1: starts in front of the karts, swings round behind.
 ## `outro` is seconds since the player finished (0 = still racing).
 func follow(track: Track, distance: float, lane: float, height: float, boosting: bool, intro: float, outro: float, dt: float) -> void:
-	_x = lerpf(_x, lane * Track.LANE_WIDTH * 0.55, 1.0 - exp(-14.0 * dt))
+	_x = lerpf(_x, lane * Track.LANE_WIDTH * (Tuning.num("run_side") if close else 0.55), 1.0 - exp(-14.0 * dt))
 	_h = lerpf(_h, height * lerpf(0.4, 0.85, smoothstep(1.7, 2.9, height)), 1.0 - exp(-7.0 * dt))
 	_stretch = lerpf(_stretch, 1.0 if boosting else 0.0, 1.0 - exp(-6.0 * dt))
 	_punch = move_toward(_punch, 0.0, 22.0 * dt)
 	_shake = move_toward(_shake, 0.0, 1.6 * dt)
 
-	var up := Tuning.num("camera_height")
-	var back := Tuning.num("camera_back") + _stretch * 0.9
+	var up := Tuning.num("run_height" if close else "camera_height")
+	var back := Tuning.num("run_back" if close else "camera_back") + _stretch * 0.9
 	var eye := track.sample(distance - back, _x, up + _h).origin
 	var target := track.sample(distance + LOOK_AHEAD, _x * 0.7, 0.9 + _h).origin
 
@@ -54,14 +60,15 @@ func follow(track: Track, distance: float, lane: float, height: float, boosting:
 	elif outro > 0.0:
 		var k := smoothstep(0.0, 1.6, outro)
 		var angle := lerpf(PI, 0.0, k) + maxf(0.0, outro - 1.6) * 0.35
-		var orbit := kart_frame * Vector3(sin(angle) * 6.0, 2.6, -cos(angle) * 6.0)
-		var look := kart_frame * Vector3(0, -2.4, 0)
+		var far_off := 8.5 if close else 6.0
+		var orbit := kart_frame * Vector3(sin(angle) * far_off, 4.6 if close else 2.6, -cos(angle) * far_off)
+		var look := kart_frame * Vector3(0, 0.2 if close else -2.4, 0)
 		eye = eye.lerp(orbit, smoothstep(0.0, 0.7, outro))
 		target = target.lerp(look, smoothstep(0.0, 0.7, outro))
 
 	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.35
 	look_at_from_position(eye + jitter, target + jitter * 0.5, Vector3.UP)
-	fov = Tuning.num("camera_fov") + _stretch * 6.0 + _punch
+	fov = Tuning.num("run_fov" if close else "camera_fov") + _stretch * 6.0 + _punch
 
 
 ## Simple shot for the start page and the podium.

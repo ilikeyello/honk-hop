@@ -35,6 +35,10 @@ var _iris: Iris
 var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
+var _endless := false # Infinite run: alone, until you crash.
+var _maker: CourseLayout.Maker # Makes the road ahead in an infinite run.
+var _record := false # Already further than ever before.
+var _run_shown := false # The end card is up.
 var _online: OnlineRace # Racing with real players.
 var _next_online: OnlineRace
 var _held := -1.0 # Seconds we've been waiting for everybody. -1 = not waiting.
@@ -87,6 +91,12 @@ func _ready() -> void:
 	_menu.play_pressed.connect(func() -> void: _iris.wipe(func() -> void:
 		_stop_online()
 		Tuning.rules = {}
+		_endless = false
+		start_race()))
+	_menu.run_pressed.connect(func() -> void: _iris.wipe(func() -> void:
+		_stop_online()
+		Tuning.rules = {}
+		_endless = true
 		start_race()))
 	_menu.private_pressed.connect(func(rules: Dictionary, looks: Array[Dictionary]) -> void:
 		if not _menu.party.others.is_empty(): # Real people!
@@ -97,6 +107,7 @@ func _ready() -> void:
 		_stop_online()
 		Tuning.rules = rules
 		_guests = looks
+		_endless = false
 		_iris.wipe(start_race))
 	_menu.party.race_wanted.connect(_party_race)
 	_menu.party.go.connect(func() -> void: _held = -1.0)
@@ -155,6 +166,7 @@ func open_menu(page := Menu.Page.HOME) -> void:
 	_menu.party.back()
 	in_menu = true
 	on_podium = false
+	_endless = false
 	_track.build(Tuning.num("race_length")) # Ready before you press Play.
 	_menu.visible = true
 	_hud.visible = false
@@ -221,6 +233,8 @@ func _show_menu_page(page: Menu.Page) -> void:
 func start_race() -> void:
 	_online = _next_online
 	_next_online = null
+	if _online:
+		_endless = false
 	in_menu = false
 	on_podium = false
 	_menu.visible = false
@@ -286,13 +300,28 @@ func _wear(id: int, look: Dictionary) -> void:
 
 
 func _new_race() -> void:
-	_track.build(Tuning.num("race_length"))
 	var s := _online.race_seed if _online else 7 if Tuning.on("same_track") else randi()
-	var course := CourseLayout.make(_track.length, s)
+	var course: Array[TrackFeature] = []
+	_record = false
+	_run_shown = false
+	_camera.close = _endless
+	if _endless:
+		_track.build_endless()
+		_maker = CourseLayout.Maker.new(s)
+		while _maker.at < RUN_AHEAD:
+			course.append_array(_maker.next(_heat()))
+	else:
+		_track.build(Tuning.num("race_length"))
+		course = CourseLayout.make(_track.length, s)
 	_track.show_course(course)
 	_coins.place(_track, [] as Array[TrackFeature] if is_private() else course)
-	var count := _online.looks.size() if _online else clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
+	var count := 1 if _endless else _online.looks.size() if _online else clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
 	sim.setup(NAMES.slice(0, count), course, _track.length, s, _online.spots if _online else [])
+	if _endless:
+		sim.length = INF
+		sim.one_life = true
+		sim.countdown = 0.7 # No long wait: one more try!
+		sim.number_from(1000)
 	if _online:
 		_online.begin()
 		_online.took_over.connect(_bot_for)
@@ -337,12 +366,62 @@ func _new_race() -> void:
 	_crashed = false
 	_earned = 0
 	_since_finish = 0.0
-	_hud.reset(is_private())
+	_hud.reset(is_private(), SaveData.best_run if _endless else -1)
+
+
+# --- Infinite run -----------------------------------------------------------------
+
+const RUN_AHEAD := 340.0 ## Metres of road that always have obstacles. The fog hides the rest.
+const CARD_AFTER := 1.1  ## Seconds between the crash and the end card.
+
+## How hard the next bit of road is: 0.13 at the start (a race starts at 0, but
+## here you want something to do right away), slowly up to 1.
+func _heat() -> float:
+	return lerpf(1.0, 0.13, exp(-maxf(_maker.at, 0.0) / Tuning.num("run_ramp")))
+
+
+## The whole game speeds up, jumps too. So everything stays possible, you just
+## have to be quicker.
+func _run_speed() -> float:
+	var far := 1.0 - exp(-maxf(sim.racers[0].track_distance, 0.0) / Tuning.num("run_ramp"))
+	return lerpf(Tuning.num("run_start"), maxf(Tuning.num("run_top"), Tuning.num("run_start")), far)
+
+
+## New road in front, old road away, and once a lap everything jumps back.
+func _keep_road_coming() -> void:
+	var me := sim.racers[0]
+	if _maker.at < me.track_distance + RUN_AHEAD:
+		var more := _maker.next(_heat())
+		sim.add_features(more)
+		_coins.add(more)
+		for f in more:
+			_track.add_feature(f)
+	for id in sim.forget_before(me.track_distance - 30.0):
+		_track.remove_feature(id)
+	if _track.keep_up(me.track_distance):
+		_trail.clear()
+	if not _record and SaveData.best_run > 0 and me.track_distance > SaveData.best_run:
+		_record = true
+		_hud.beat_best()
+		_sfx.play(&"perfect")
+		_fx.confetti(_karts[0].global_position + Vector3.UP * 2.0)
+
+
+func _end_run() -> void:
+	_run_shown = true
+	var metres := maxi(0, int(sim.racers[0].track_distance))
+	var best := SaveData.best_run
+	var old_xp := SaveData.xp
+	SaveData.best_run = maxi(best, metres)
+	SaveData.add_run_xp(_clean_rows)
+	SaveData.save()
+	_hud.show_run(metres, best, _earned, old_xp)
+	_sfx.play(&"fanfare" if metres > best else &"womp")
 
 
 ## Debug: puts everyone 150 m before the end, in the same order.
 func _skip_to_end() -> void:
-	if not sim.running or sim.finished_count > 0:
+	if not sim.running or sim.finished_count > 0 or _endless:
 		return
 	var jump := sim.length - 150.0 - sim.ranking()[0].track_distance
 	if jump > 0.0:
@@ -359,6 +438,8 @@ func _attack_me() -> void:
 
 func _physics_process(dt: float) -> void:
 	Engine.time_scale = 1.0 if in_menu or on_podium else Tuning.num("game_speed")
+	if _endless and sim.racers[0].finish_time < 0.0:
+		Engine.time_scale *= _run_speed()
 	if in_menu or on_podium:
 		if _online:
 			_keep_going(dt)
@@ -376,6 +457,8 @@ func _physics_process(dt: float) -> void:
 		_autopilot.think(sim, dt)
 	var was_running := sim.running
 	sim.step(dt)
+	if _endless:
+		_keep_road_coming()
 	if _online:
 		_online.tick()
 	_crashed = _crashed or sim.racers[0].state == RacerState.State.FLAT
@@ -427,13 +510,18 @@ func _process(dt: float) -> void:
 		if r.grounded and r.effects & RacerState.Effect.BOOST:
 			_trail.burn(i, r.track_distance, _karts[i].global_transform)
 	_track.animate(sim.time)
+	if _camera.close and sim.racers[0].finish_time < 0.0:
+		_track.clear_view(sim.racers[0].track_distance, _camera.sideways(), Tuning.num("run_back"))
 
 	_draw_attacks(t)
 
 	var me := sim.racers[0]
 	if me.finish_time >= 0.0:
 		_since_finish += dt
-		if _since_finish > PODIUM_AFTER:
+		if _endless:
+			if _since_finish > CARD_AFTER and not _run_shown:
+				_end_run()
+		elif _since_finish > PODIUM_AFTER:
 			_iris.wipe(show_podium)
 	var intro := 1.0 if sim.running else 1.0 - clampf((sim.countdown - 0.3) / (RaceSim.COUNT_STEP * 3.0), 0.0, 1.0)
 	_camera.follow(_track, lerpf(me.prev_distance, me.track_distance, t), _karts[0].lane_visual,
@@ -451,6 +539,8 @@ func _process(dt: float) -> void:
 
 func _stats_text(me: RacerState) -> String:
 	var order := sim.ranking()
+	if _endless:
+		return "FPS %d\nSpeed %.1f (x%.2f)\nHard %d%%\nThings on the road %d" % [Engine.get_frames_per_second(), me.speed * _run_speed(), _run_speed(), _heat() * 100.0, sim.features.size()]
 	return "FPS %d\nSpeed %.1f\nTo leader %.0f m\nPack spread %.0f m\nRubber band %+.1f%%\n%s" % [
 		Engine.get_frames_per_second(), me.speed,
 		order[0].track_distance - me.track_distance,
@@ -649,6 +739,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 		&"clean": # Dodged a row: a tick that climbs higher and higher.
 			if mine:
 				_count("rows")
+				_clean_rows += 1
 				_sfx.play(&"tick", 0.8, 0.8 + minf(other, 14) * 0.07)
 		&"close":
 			if mine:
@@ -761,6 +852,10 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 		&"punched":
 			_squash_fx(id)
 			_celebrate(other, id)
+		&"over": # The end of an infinite run.
+			_sfx.play(&"smash")
+			_hud.end_race()
+			_buzz(120)
 		&"finish":
 			_fx.confetti(_karts[id].global_position + Vector3.UP * 2.0)
 			if mine:

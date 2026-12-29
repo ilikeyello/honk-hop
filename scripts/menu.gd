@@ -5,6 +5,7 @@ extends CanvasLayer
 ## Garage and Toolbox. The other pages live in page_*.gd.
 
 signal play_pressed
+signal run_pressed ## Infinite run.
 signal private_pressed(rules: Dictionary, looks: Array[Dictionary]) ## A private match: Tuning values, and your friends.
 signal debug_pressed
 signal settings_changed
@@ -486,9 +487,16 @@ func _build_home() -> void:
 	play.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	play.offset_left = -190
 	play.offset_right = 190
-	play.offset_top = -NAV_HEIGHT - 176
-	play.offset_bottom = -NAV_HEIGHT - 26
+	play.offset_top = -NAV_HEIGHT - 236
+	play.offset_bottom = -NAV_HEIGHT - 102
 	home.add_child(play)
+	var run := UiKit.button("INFINITE RUN", 36, Palette.ORANGE, run_pressed.emit, 6.0)
+	run.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	run.offset_left = -190
+	run.offset_right = 190
+	run.offset_top = -NAV_HEIGHT - 96
+	run.offset_bottom = -NAV_HEIGHT - 16
+	home.add_child(run)
 
 	_gift = _side_button(home, "gift", "", Palette.PINK, false, 0, _press_gift)
 	_gift_time = _gift.get_meta("words")

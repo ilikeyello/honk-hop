@@ -40,6 +40,12 @@ var _item_icon: TextureRect
 var _shown_item := -1
 var _stats: Label
 var _last_place := 0
+var _run_best := -1 # Infinite run: metres to beat. -1 = a normal race.
+var _best: Label
+var _best_row: Control
+var _card_best: Label
+var _card_clock: Control
+var _card_medal: Control
 
 
 func _ready() -> void:
@@ -63,6 +69,7 @@ func _ready() -> void:
 		_root.add_child(layer_part)
 	_build_top_bar()
 	_build_item_box()
+	_build_best()
 	_build_progress()
 	_timers = PowerTimers.new()
 	_timers.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -90,7 +97,13 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_safe_area)
 
 
-func reset(just_fun := false) -> void:
+## `run_best` = metres to beat in an infinite run. Leave it out for a race.
+func reset(just_fun := false, run_best := -1) -> void:
+	_run_best = run_best
+	_best_row.visible = run_best > 0
+	_best.text = "%s m" % UiKit.commas(maxi(run_best, 0))
+	_best.add_theme_color_override("font_color", Palette.WHITE)
+	_place.get_parent().custom_minimum_size.x = 150 if run_best >= 0 else 0
 	_coins.get_parent().get_parent().visible = not just_fun
 	_over = false
 	_bar.visible = true
@@ -98,7 +111,7 @@ func reset(just_fun := false) -> void:
 	lock_on.clear()
 	warning.clear()
 	paint.clear()
-	_progress.visible = true
+	_progress.visible = run_best < 0
 	_hint.visible = true
 	_item_box.get_parent().visible = true
 	_hint.modulate.a = 1.0
@@ -108,7 +121,9 @@ func reset(just_fun := false) -> void:
 
 
 func update_race(me: RacerState, spots: Array[float], colors: Array[Color], coins: int) -> void:
-	if me.place != _last_place:
+	if _run_best >= 0:
+		_show_metres(maxi(0, int(me.track_distance)))
+	elif me.place != _last_place:
 		_last_place = me.place
 		_place.text = "%d/%d" % [me.place, spots.size()]
 		_bounce(_place.get_parent(), 1.18)
@@ -122,6 +137,22 @@ func update_race(me: RacerState, spots: Array[float], colors: Array[Color], coin
 	if not _over:
 		_timers.show_times(Items.running(me), get_process_delta_time())
 	_lines.strength = move_toward(_lines.strength, 1.0 if boosting or me.rocket_time > 0.0 else 0.0, 0.08)
+
+
+func _show_metres(metres: int) -> void:
+	_place.text = "%s m" % UiKit.commas(metres)
+	if metres / 500 != _last_place: # Every 500 m.
+		_last_place = metres / 500
+		if metres >= 500:
+			_bounce(_place.get_parent(), 1.35)
+
+
+## You're further than ever before!
+func beat_best() -> void:
+	_best.add_theme_color_override("font_color", Palette.YELLOW)
+	_best.text = "NEW BEST!"
+	_best_row.visible = true
+	_bounce(_best_row, 1.6)
 
 
 ## 3, 2, 1: one more red light each time.
@@ -179,6 +210,10 @@ func end_race() -> void:
 ## The end screen. A private game (`just_fun`) gives no coins and no XP.
 func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun := false, party := false) -> void:
 	var medal: Color = [Palette.YELLOW, Color("d5dbe6"), Color("e0935a")][place - 1] if place <= 3 else Palette.PURPLE.lightened(0.35)
+	_card_medal.visible = true
+	_card_clock.visible = true
+	_card_best.visible = false
+	_card_time.add_theme_font_size_override("font_size", 36)
 	_card_cup.color = medal
 	_card_cup.queue_redraw()
 	_card_place.text = str(place)
@@ -199,6 +234,21 @@ func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun :
 	end_race()
 	_lines.strength = 0.0
 	_bounce(_card_top, 0.4)
+
+
+## The end of an infinite run.
+func show_run(metres: int, best: int, coins: int, old_xp: int) -> void:
+	show_finish(1, 0.0, coins, old_xp)
+	var record := metres > best
+	_card_medal.visible = record
+	_card_place.text = ""
+	_card_clock.visible = false
+	_card_time.text = "%s m" % UiKit.commas(metres)
+	_card_time.add_theme_font_size_override("font_size", 54)
+	_card_best.visible = true
+	_card_best.text = "NEW BEST!" if record else "Best: %s m" % UiKit.commas(best)
+	_card_best.add_theme_color_override("font_color", Palette.YELLOW if record else Palette.WHITE)
+	_card_again.text = "RUN\nAGAIN"
 
 
 ## Online the race can't stop for you. So this only asks if you want to leave.
@@ -235,6 +285,7 @@ func _build_top_bar() -> void:
 	_bar = bar
 	_place = _sticker(bar, Palette.PINK, 40)
 	_place.text = "6/6"
+	_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -252,6 +303,19 @@ func _build_top_bar() -> void:
 	var wallet := UiTheme.coin_counter()
 	_coins = wallet.get_meta("label")
 	bar.add_child(wallet)
+
+
+## Infinite run: the best distance so far, under your own.
+func _build_best() -> void:
+	var row := UiKit.row(4)
+	row.position = Vector2(26, 98)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(row)
+	row.add_child(UiKit.picture("trophy", 34))
+	_best = UiKit.text("", 24)
+	row.add_child(_best)
+	_best_row = row
+	row.visible = false
 
 
 func _build_progress() -> void:
@@ -320,6 +384,7 @@ func _build_card() -> void:
 	col.add_child(row)
 	_card_cup = Glyph.make(Glyph.Kind.CUP, 122)
 	row.add_child(_card_cup)
+	_card_medal = _card_cup
 	_card_place = UiKit.text("", 50)
 	_card_place.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_card_place.offset_bottom = -40
@@ -331,9 +396,12 @@ func _build_card() -> void:
 	row.add_child(facts)
 	var time := UiKit.row(10)
 	facts.add_child(time)
-	time.add_child(Glyph.make(Glyph.Kind.CLOCK, 50, Palette.CREAM))
+	_card_clock = Glyph.make(Glyph.Kind.CLOCK, 50, Palette.CREAM)
+	time.add_child(_card_clock)
 	_card_time = UiKit.text("", 36)
 	time.add_child(_card_time)
+	_card_best = UiKit.text("", 26)
+	facts.add_child(_card_best)
 	var coins := UiKit.row(10)
 	facts.add_child(coins)
 	coins.add_child(UiKit.picture("coin", 50))

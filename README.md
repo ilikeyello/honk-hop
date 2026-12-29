@@ -29,6 +29,7 @@ Easy things to change:
 - `scripts/catalog.gd`: every car body, wheel, paint, driver and style is one line
 - `scripts/toolboxes.gd`: toolbox prices, chances and coins
 - `scripts/powers.gd`: power-up prices and upgrades
+- `scripts/tuning.gd`: speeds, jump, cameras. All of it is also in the Debug screen; the INFINITE ones are for the infinite run
 - `scripts/challenges.gd`: daily, weekly and main challenges, and their XP
 
 ## Racing with friends

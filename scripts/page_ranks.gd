@@ -30,14 +30,14 @@ func refresh() -> void:
 	var me := UiKit.text("You", 32)
 	me.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(me)
-	row.add_child(UiKit.text("-" if _run else str(SaveData.wins), 38, Palette.YELLOW))
+	row.add_child(UiKit.text("%s m" % UiKit.commas(SaveData.best_run) if _run else str(SaveData.wins), 38, Palette.YELLOW))
 	row.add_child(UiKit.picture("trophy", 60))
 	var empty := UiKit.card(UiKit.NAVY, 24)
 	_box.add_child(empty)
 	var col := UiKit.column(8)
 	empty.add_child(col)
 	col.add_child(UiKit.picture("friends" if _friends else "trophy", 170))
-	var words := "Infinite Run is coming soon!" if _run else ("Your friends show up here when online play is ready." if _friends else "Racers from all over the world show up here when online play is ready.")
+	var words := "Your friends show up here when online play is ready." if _friends else "Racers from all over the world show up here when online play is ready."
 	var note := UiKit.text(words, 24, Palette.WHITE, true)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(note)

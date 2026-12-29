@@ -118,7 +118,7 @@ func lands_on_top(height: float) -> bool:
 
 
 ## Moves traffic along. Only depends on race time, like everything else here.
-func drive_along(time: float, traffic_speed: float) -> void:
+func drive_along(time: float, traffic_speed: float, dt: float) -> void:
 	if started < 0.0:
 		return
 	var t := time - started
@@ -127,7 +127,7 @@ func drive_along(time: float, traffic_speed: float) -> void:
 	var brake_at := DRIVE_DISTANCE - 6.0
 	if go > brake_at:
 		go = brake_at + 6.0 * (1.0 - exp(-(go - brake_at) / 6.0)) # ...and parks gently.
-	speed = (go - driven) * 60.0 * drive
+	speed = (go - driven) / dt * drive
 	driven = go
 
 

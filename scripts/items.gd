@@ -34,6 +34,8 @@ const CHANCES := {
 	3: [18, 6, 6, 16, 0, 10, 10, 4, 12, 8, 10],
 	4: [18, 18, 0, 12, 0, 14, 10, 0, 8, 10, 10],
 }
+## All alone (infinite run): only things that help you.
+const SOLO: Array = [24, 12, 24, 0, 0, 0, 18, 22, 0, 0, 0]
 
 
 ## What's running on this racer right now: { Kind: seconds left }.
@@ -53,7 +55,7 @@ static func is_attack(kind: int) -> bool:
 static func roll(place: int, racer_count: int, behind: float, rng: RandomNumberGenerator, pool: Array = []) -> Kind:
 	# Stretch the four rows of the table over any number of racers.
 	var row := 1 if racer_count < 2 else 1 + roundi(3.0 * (place - 1) / (racer_count - 1))
-	var chances: Array = CHANCES[row].duplicate()
+	var chances: Array = SOLO.duplicate() if racer_count < 2 else CHANCES[row].duplicate()
 	if row >= 3:
 		chances[Kind.ROCKET] *= clampf(behind / 35.0, 0.2, 3.0)
 	for i in chances.size():

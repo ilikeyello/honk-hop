@@ -24,6 +24,13 @@ const SLIDERS := {
 	"camera_height": ["Camera height", 5.4, 2.0, 12.0, 0.2],
 	"camera_back": ["Camera distance", 7.9, 4.0, 16.0, 0.2],
 	"camera_fov": ["Camera zoom out", 54.0, 35.0, 85.0, 1.0],
+	"run_start": ["INFINITE: start speed", 1.0, 0.6, 2.0, 0.05],
+	"run_top": ["INFINITE: top speed", 1.7, 1.0, 3.0, 0.05],
+	"run_ramp": ["INFINITE: metres to get hard", 2500, 500, 10000, 250],
+	"run_height": ["INFINITE: camera height", 3.7, 1.5, 10.0, 0.1],
+	"run_back": ["INFINITE: camera distance", 5.2, 3.0, 14.0, 0.1],
+	"run_fov": ["INFINITE: camera zoom out", 58.0, 35.0, 85.0, 1.0],
+	"run_side": ["INFINITE: camera follows lane", 0.8, 0.0, 1.0, 0.05],
 }
 
 ## key: [label, default]
@@ -43,7 +50,8 @@ const SWITCHES := {
 const PICKS := { "only_obstacle": -1, "only_item": -1 }
 
 ## These are only about you. Everything else has to be the same for a whole party.
-const PERSONAL: Array[String] = ["no_crash", "autopilot", "demo_friends", "free_coins", "show_stats", "game_speed", "camera_height", "camera_back", "camera_fov"]
+const PERSONAL: Array[String] = ["no_crash", "autopilot", "demo_friends", "free_coins", "show_stats", "game_speed", "camera_height", "camera_back", "camera_fov",
+	"run_start", "run_top", "run_ramp", "run_height", "run_back", "run_fov", "run_side"]
 
 ## Rules of a private game. They win from the values below while it lasts.
 static var rules := {}

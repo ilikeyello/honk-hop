@@ -1,6 +1,8 @@
 class_name Track
 extends Path3D
 ## Builds the street race, start to finish: road, sidewalks, city and obstacles.
+## An infinite run uses one lap of road that joins up with itself. Once a lap
+## everything quietly jumps back (keep_up), so it never ends and never loads.
 
 const LANE_WIDTH := TrackFeature.LANE_WIDTH
 const ROAD_HALF := LANE_WIDTH * 1.5
@@ -10,6 +12,8 @@ const SIDEWALK_EDGE := 9.2
 const BUILDING_LINE := 8.8 ## Sideways distance from the middle of the road to the house fronts.
 const RUN_IN := 80.0    ## Road behind the start line.
 const RUN_OUT := 260.0  ## Road after the finish line.
+const LAP := 3000.0     ## About how long the endless road is before it repeats.
+const LAP_AHEAD := 640.0 ## How much of the next lap is there already.
 const CHUNK := 120.0    ## Scenery is built in pieces, so far ones can be skipped.
 
 const _K := TrackFeature.Kind
@@ -25,9 +29,16 @@ const BUS_PAINTS: Array[Color] = [Color("ff9a2e"), Color("ffc531"), Color("3fa7a
 const WALLS: Array[Color] = [Color("44bcb7"), Color("f49a58"), Color("7d5bb5"), Color("e57673"), Color("68a5e2"), Color("efc566"), Color("73c18b")]
 const AWNINGS: Array[Color] = [Color("e2504a"), Color("2f8f63"), Color("2f74e8"), Color("8a4fe0")]
 var length := 0.0
+var lap := 0.0 ## Exact metres in a lap of the endless road. 0 = a normal road.
 
+var _shift := 0.0 # Metres of laps done.
+var _before := RUN_IN # Metres of road before the start line.
+var _kept := {} # Roads we already built: [is it endless?] -> everything about it.
+var _gate: Node3D # Start line of the endless road: only for the first lap.
 var _world: Node3D # Everything that belongs to the current road.
 var _features := {} # id -> TrackFeature
+var _hidden := {} # Ids of things that would be in front of the camera.
+var _ghost: ShaderMaterial
 var _basic_meshes := {}
 var _pos := PackedVector3Array()
 var _fwd := PackedVector3Array()
@@ -39,23 +50,23 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_bump.frequency = 0.035
+	_ghost = Palette.ghost()
+	_ghost.set_shader_parameter(&"keep", 0.25)
 	_basic_meshes = { _K.PAD: _pad_mesh() }
 
 
 ## Builds the whole road for a race of this many metres (skips if unchanged).
 func build(race_length: float) -> void:
-	if is_equal_approx(race_length, length):
+	if lap == 0.0 and is_equal_approx(race_length, length):
 		return
-	length = race_length
-	show_course([])
-	if _world:
-		_world.queue_free()
-	_world = Node3D.new()
-	add_child(_world)
-	_rng.seed = 11
-	_pos.clear()
-	_fwd.clear()
-	_side.clear()
+	_put_away()
+	if _kept.has(false) and is_equal_approx(_kept[false].length, race_length):
+		_take_out(_kept[false])
+		return
+	if _kept.has(false):
+		_kept[false].world.queue_free()
+		_kept.erase(false)
+	_start_road(race_length)
 	_make_curve()
 	_bake_frames()
 	var at := -RUN_IN
@@ -64,7 +75,77 @@ func build(race_length: float) -> void:
 		_build_road(at, end)
 		_build_ground(at, end)
 		at = end
-	_build_props()
+	_build_props(-RUN_IN + 6.0, length + RUN_OUT - 20.0)
+
+
+## The endless road, back at its start.
+func build_endless() -> void:
+	if lap == 0.0:
+		_put_away()
+		if _kept.has(true):
+			_take_out(_kept[true])
+		else:
+			_start_road(LAP)
+			_make_lap()
+			var at := 0.0
+			var pieces := roundi(lap / CHUNK)
+			for i in pieces:
+				_build_road(at, lap * (i + 1) / pieces)
+				_build_ground(at, lap * (i + 1) / pieces)
+				at = lap * (i + 1) / pieces
+			_build_props(0.0, lap)
+			_copy_ends()
+			_gate = Node3D.new()
+			_world.add_child(_gate)
+			_build_gate(0.0, _gate)
+			_build_line(0.0, _gate)
+	_shift = 0.0
+	_gate.visible = true
+
+
+## Call with where the player is. True when everything just jumped back a lap.
+## (It all looks exactly the same there, so nobody can tell.)
+func keep_up(distance: float) -> bool:
+	if lap == 0.0 or distance - _shift < lap + 30.0:
+		return false
+	_shift += lap
+	_gate.visible = false
+	for f: TrackFeature in _features.values():
+		f.node.transform = sample(f.position_now(), f.lane * LANE_WIDTH, f.base)
+	return true
+
+
+func _start_road(metres: float) -> void:
+	length = metres
+	lap = 0.0
+	_before = RUN_IN
+	_world = Node3D.new()
+	add_child(_world)
+	_rng.seed = 11
+	_pos = PackedVector3Array()
+	_fwd = PackedVector3Array()
+	_side = PackedVector3Array()
+
+
+## Building a road takes a moment, so we keep one of each kind.
+func _put_away() -> void:
+	show_course([])
+	if _world:
+		_world.visible = false
+		_kept[lap > 0.0] = { "world": _world, "length": length, "lap": lap, "before": _before, "seg": _seg, "pos": _pos, "fwd": _fwd, "side": _side }
+	_shift = 0.0
+
+
+func _take_out(road: Dictionary) -> void:
+	_world = road.world
+	_world.visible = true
+	length = road.length
+	lap = road.lap
+	_before = road.before
+	_seg = road.seg
+	_pos = road.pos
+	_fwd = road.fwd
+	_side = road.side
 
 
 # --- Reading the track ----------------------------------------------------------
@@ -72,7 +153,7 @@ func build(race_length: float) -> void:
 ## Where something `distance` metres along, `sideways` metres right of centre and
 ## `height` metres up should be. Karts, camera and props all use this.
 func sample(distance: float, sideways := 0.0, height := 0.0) -> Transform3D:
-	var f := clampf((distance + RUN_IN) / _seg, 0.0, _pos.size() - 1.001)
+	var f := clampf((distance - _shift + _before) / _seg, 0.0, _pos.size() - 1.001)
 	var i := int(f)
 	var j := i + 1
 	var t := f - floorf(f)
@@ -197,6 +278,62 @@ func _bake_frames() -> void:
 		_side.append(fwd.cross(Vector3.UP).normalized())
 
 
+## One lap where the end fits onto the beginning: same direction, same height.
+func _make_lap() -> void:
+	const STEP := 20.0
+	const EXTRA := 5 # A few steps before and after, so the joint is smooth.
+	var steps := roundi(LAP / STEP)
+	var pts: Array[Vector3] = []
+	var at := Vector3.ZERO
+	for i in range(-EXTRA, steps + EXTRA + 1):
+		var k := TAU * i / steps
+		at.y = 10.0 + 4.4 * sin(k * 6.0) + 1.8 * sin(k * 13.0 + 2.0)
+		pts.append(at)
+		var turn := 0.62 * sin(k * 5.0 + 0.4) + 0.24 * sin(k * 10.0)
+		at += Vector3(sin(turn), 0, -cos(turn)) * STEP
+	curve = Curve3D.new()
+	curve.bake_interval = 1.0
+	for i in range(1, pts.size() - 1):
+		var handle := (pts[i + 1] - pts[i - 1]) / 6.0
+		curve.add_point(pts[i], -handle, handle)
+	var starts := curve.get_closest_offset(pts[EXTRA])
+	lap = curve.get_closest_offset(pts[EXTRA + steps]) - starts
+	var hop := pts[EXTRA + steps] - pts[EXTRA]
+	var n := roundi(lap)
+	_seg = lap / n
+	var once := PackedVector3Array()
+	for i in n:
+		once.append(curve.sample_baked(starts + i * _seg, true))
+	var early := ceili(RUN_IN / _seg) + 2
+	_before = early * _seg
+	for i in range(-early, n + int(LAP_AHEAD / _seg)):
+		_pos.append(once[posmod(i, n)] + hop * floorf(float(i) / n))
+	var last := _pos.size() - 1
+	for i in _pos.size():
+		var fwd := (_pos[mini(i + 1, last)] - _pos[maxi(i - 1, 0)]).normalized()
+		_fwd.append(fwd)
+		_side.append(fwd.cross(Vector3.UP).normalized())
+
+
+## Puts the start of the lap after its end, and the end before its start.
+func _copy_ends() -> void:
+	var hop := sample(lap).origin - sample(0.0).origin
+	var early := sample(LAP_AHEAD - 40.0).origin.z # (Driving goes towards -z.)
+	var late := sample(lap - RUN_IN - 40.0).origin.z
+	for node: GeometryInstance3D in _world.get_children():
+		var box := node.get_aabb()
+		if box.end.z > early:
+			_copy(node, hop)
+		if box.position.z < late:
+			_copy(node, -hop)
+
+
+func _copy(node: GeometryInstance3D, hop: Vector3) -> void:
+	var copy: GeometryInstance3D = node.duplicate()
+	copy.position += hop
+	_world.add_child(copy)
+
+
 # --- Road and ground ----------------------------------------------------------------
 
 func _build_road(from: float, to: float) -> void:
@@ -227,7 +364,7 @@ func _build_road(from: float, to: float) -> void:
 	_world.add_child(m.node())
 
 
-func _build_line(at: float) -> void:
+func _build_line(at: float, parent := _world) -> void:
 	var m := LowPoly.new()
 	for row in 3:
 		for c in 12:
@@ -235,7 +372,7 @@ func _build_line(at: float) -> void:
 			var a := sample(at + row * 0.7 - 1.05)
 			var b := sample(at + row * 0.7 - 0.35)
 			_strip(m, a, b, x, x + 0.7, 0.05, Palette.WHITE if (row + c) % 2 == 0 else Palette.INK, a.basis.y)
-	_world.add_child(m.node())
+	parent.add_child(m.node())
 
 
 func _strip(m: LowPoly, a: Transform3D, b: Transform3D, x0: float, x1: float, y: float, col: Color, up: Vector3) -> void:
@@ -265,7 +402,7 @@ func _build_ground(from: float, to: float) -> void:
 	var slices := ceili((to - from) / 8.0)
 	var last_row: Array[Vector3] = []
 	for s in slices + 1:
-		var i := clampi(int((lerpf(from, to, float(s) / slices) + RUN_IN) / _seg), 0, _pos.size() - 1)
+		var i := clampi(int((lerpf(from, to, float(s) / slices) + _before) / _seg), 0, _pos.size() - 1)
 		var row: Array[Vector3] = []
 		for x: float in [-300.0, -130.0, -55.0]: # Far hills on the left...
 			row.append(_far_point(i, x))
@@ -288,8 +425,13 @@ func _build_ground(from: float, to: float) -> void:
 func _far_point(i: int, x: float) -> Vector3:
 	var edge := _ground_point(i, signf(x) * 24.0)
 	var p := Vector3(edge.x + x - signf(x) * 24.0, 0, edge.z)
-	p.y = 2.0 + maxf(0.0, _bump.get_noise_2d(p.x * 0.4, p.z * 0.4)) * absf(x) * 0.22
+	p.y = 2.0 + maxf(0.0, _bump.get_noise_2d(p.x * 0.4, p.z * 0.4)) * absf(x) * 0.22 * (_flat_ends(i * _seg - _before) if lap > 0.0 else 1.0)
 	return p
+
+
+## The hills sink away where the lap begins and ends, so both sides fit.
+func _flat_ends(distance: float) -> float:
+	return smoothstep(0.0, 160.0, distance) * smoothstep(0.0, 160.0, lap - distance)
 
 
 # --- Obstacles, pads, ramps -----------------------------------------------------------
@@ -299,6 +441,7 @@ func show_course(features: Array[TrackFeature]) -> void:
 	for f: TrackFeature in _features.values():
 		f.node.queue_free()
 	_features.clear()
+	_hidden.clear()
 	for f in features:
 		add_feature(f)
 
@@ -330,7 +473,27 @@ func add_feature(f: TrackFeature) -> void:
 	_features[f.id] = f
 
 
+## Nothing may stand between the low camera and your car. Things you just passed
+## vanish, cars and buses turn see-through. `sideways` = where the camera is.
+func clear_view(distance: float, sideways: float, reach: float) -> void:
+	for f: TrackFeature in _features.values():
+		var behind := distance - f.position_now()
+		var blocks := behind > f.half_length + 0.3 and behind < f.half_length + reach + 2.0 and absf(f.lane * LANE_WIDTH - sideways) < 2.4
+		if blocks == _hidden.has(f.id) or f.kind == _K.ITEM or f.kind == _K.PAD or f.kind == _K.RAMP:
+			continue
+		if blocks:
+			_hidden[f.id] = true
+		else:
+			_hidden.erase(f.id)
+		if f.has_roof():
+			for mi: MeshInstance3D in f.node.find_children("*", "MeshInstance3D", true, false):
+				mi.material_override = _ghost if blocks else null
+		elif f.kind != _K.BOXES: # (Those come and go by themselves.)
+			f.node.visible = not blocks
+
+
 func remove_feature(feature_id: int) -> void:
+	_hidden.erase(feature_id)
 	if _features.has(feature_id):
 		_features[feature_id].node.queue_free()
 		_features.erase(feature_id)
@@ -348,9 +511,7 @@ func _pad_mesh() -> ArrayMesh:
 
 # --- Scenery ------------------------------------------------------------------------
 
-func _build_props() -> void:
-	var from := -RUN_IN + 6.0
-	var to := length + RUN_OUT - 20.0
+func _build_props(from: float, to: float) -> void:
 	for side: float in [-1.0, 1.0]:
 		_build_houses(from, to, side)
 		_build_street_things(from, to, side)
@@ -359,7 +520,7 @@ func _build_props() -> void:
 	# Crossings with traffic lights, between the obstacles' busiest spots.
 	var d := 130.0
 	var lights: Array[Transform3D] = []
-	while d < length - 60.0:
+	while d < (lap if lap > 0.0 else length) - 60.0:
 		_build_crosswalk(d)
 		lights.append(_beside(d + 5.0, -1.0, ROAD_HALF + 1.0))
 		d += 260.0
@@ -367,13 +528,13 @@ func _build_props() -> void:
 
 	var clouds: Array[Transform3D] = []
 	d = from
-	while d < to + 200.0:
+	while d < to + (200.0 if lap == 0.0 else 0.0):
 		var middle := sample(d).origin
 		var at := Vector3(middle.x + _rng.randf_range(-130, 130), _rng.randf_range(58, 84), middle.z - maxf(0.0, d - to))
 		clouds.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.8, 1.8)), at))
 		d += 60.0
 	_scatter(_cloud_mesh(), clouds, false)
-	for at: float in [0.0, length]:
+	for at: float in [0.0, length] if lap == 0.0 else []:
 		_build_gate(at)
 		_build_line(at)
 
@@ -397,6 +558,8 @@ func _build_houses(from: float, to: float, side: float) -> void:
 			continue
 		last = kind
 		var width: float = KINDS[kind]
+		if lap > 0.0 and d + width > to:
+			break
 		var spot := _beside(d + width * 0.5, side, BUILDING_LINE, 0.0)
 		# Houses face the road: their front (+Z) looks where +X points.
 		spot.basis = Basis(spot.basis.y.cross(spot.basis.x), spot.basis.y, spot.basis.x)
@@ -418,7 +581,7 @@ func _build_street_things(from: float, to: float, side: float) -> void:
 	var stacks: Array[Transform3D] = []
 	var stops: Array[Transform3D] = []
 	var d := from + (0.0 if side < 0.0 else 15.0)
-	while d < to:
+	while d < to - (20.0 if lap > 0.0 else 0.0):
 		lamps.append(_beside(d, side, ROAD_HALF + 0.9))
 		trees.append(_beside(d + 10.0, side, ROAD_HALF + 1.6))
 		if _rng.randf() < 0.6:
@@ -454,7 +617,7 @@ func _build_skyline(from: float, to: float) -> void:
 		tower.box(Vector3(0, 0.2 + i * 0.16, 0), Vector3(1.01, 0.05, 1.01), Palette.SKYLINE.lightened(0.22))
 	var spots: Array[Transform3D] = []
 	var d := from
-	while d < to + 240.0:
+	while d < to + (240.0 if lap == 0.0 else 0.0): # (The end of a race has towers across the road.)
 		var middle := sample(minf(d, to)).origin
 		var z := middle.z - maxf(0.0, d - to)
 		for side: float in [-1.0, 1.0]:
@@ -490,7 +653,7 @@ func _scatter(mesh: ArrayMesh, spots: Array[Transform3D], shadows := true) -> vo
 		_world.add_child(node)
 
 
-func _build_gate(at: float) -> void:
+func _build_gate(at: float, parent := _world) -> void:
 	var m := LowPoly.new()
 	var w := ROAD_HALF + 1.3
 	for s: float in [-1.0, 1.0]:
@@ -503,7 +666,7 @@ func _build_gate(at: float) -> void:
 			m.box(Vector3(-w + cell * (c + 0.5), 5.7 + row * 0.85, 0), Vector3(cell, 0.85, 0.6), Palette.WHITE if (row + c) % 2 == 0 else Palette.INK)
 	var gate := m.node()
 	gate.transform = sample(at)
-	_world.add_child(gate)
+	parent.add_child(gate)
 
 
 func _cloud_mesh() -> ArrayMesh:
