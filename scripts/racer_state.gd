@@ -53,6 +53,11 @@ var bump_cooldown := 0.0
 var swipes: Array = []           ## Waiting moves: [command, race time it's forgotten].
 var weight := 1.0                ## Heavier = falls faster (plain jumps).
 var rolled_off := -10.0          ## Race time when you rolled off a roof.
+var rolled_from := 0.0           ## How high that was.
+var ducked := -10.0              ## Race time when your last duck ended.
+var doom: TrackFeature           ## You're hitting this, but there's still a blink to save yourself.
+var doom_at := 0.0
+var doom_side := false           ## You slid into it sideways.
 var high_jump := false           ## In the air from a spring jump.
 var touched := {}                ## Feature id -> race time, stops double hits.
 var finish_time := -1.0

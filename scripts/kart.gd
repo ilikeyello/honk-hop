@@ -196,7 +196,7 @@ func nudge(dir: float) -> void:
 func _hop_to(lane: int) -> void:
 	_lane_target = lane
 	_start_lane_tween()
-	_lane_tween.tween_property(self, "lane_visual", float(lane), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_lane_tween.tween_property(self, "lane_visual", float(lane), 0.11).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	kick(4.5)
 
 

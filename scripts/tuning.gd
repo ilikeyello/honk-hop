@@ -15,6 +15,8 @@ const SLIDERS := {
 	"jump_power": ["Jump power", 9.6, 5.0, 18.0, 0.2],
 	"gravity": ["Gravity", 26.0, 10.0, 50.0, 1.0],
 	"dodge_bonus": ["Extra speed for not crashing", 0.18, 0.0, 0.6, 0.02],
+	"last_chance": ["Last chance to save yourself (s)", 0.05, 0.0, 0.2, 0.01],
+	"late_jump": ["Jump after leaving an edge (s)", 0.18, 0.0, 0.4, 0.02],
 	"speed_up": ["Extra speed by the end", 0.05, 0.0, 0.6, 0.05],
 	"rubber_band": ["Rubber band", 0.4, 0.0, 1.0, 0.05],
 	"bot_skill": ["Bot skill", 0.5, 0.0, 1.0, 0.05],

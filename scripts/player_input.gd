@@ -5,8 +5,13 @@ extends Node
 
 signal commanded(command: RaceSim.Command)
 
-const SWIPE_PIXELS := 24.0 ## In 540-wide units, so it feels the same on every phone.
-const NEXT_PIXELS := 34.0  ## For another swipe without lifting the finger.
+# In 540-wide units, so it feels the same on every phone.
+const SWIPE_PIXELS := 11.0 ## A clear, straight flick this long is enough...
+const UNSURE_PIXELS := 22.0 ## ...a slanted one has to be this long, to be sure what you mean.
+const NEXT_PIXELS := 22.0  ## For another swipe without lifting the finger.
+const STRAIGHT := 1.6      ## "Clear" = this many times longer one way than the other.
+const REST := 0.09         ## Seconds a finger has to rest before the same swipe counts again.
+const SLOW := 0.16         ## A flick takes less than this. Slower is just a finger that drifts.
 
 const DOUBLE_TAP_SECONDS := 0.35
 
@@ -26,6 +31,9 @@ const MOVES := {
 var _last_tap := -10.0
 var _starts := {} # Finger index -> where its swipe began.
 var _last := {}   # Finger index -> direction it already swiped.
+var _began := {}  # Finger index -> when that swipe began, in seconds.
+var _seen := {}   # Finger index -> when it last moved.
+var _swiped := {} # Fingers that did something. Lifting them isn't a tap.
 
 
 func _ready() -> void:
@@ -33,13 +41,16 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_starts[event.index] = event.position
+			_began[event.index] = now
+			_seen[event.index] = now
 			_last.erase(event.index)
-		elif _starts.erase(event.index) and not _last.has(event.index):
+			_swiped.erase(event.index)
+		elif _starts.erase(event.index) and not _swiped.has(event.index):
 			# Lifted without swiping = a tap. Two quick taps use the power-up.
-			var now := Time.get_ticks_msec() / 1000.0
 			if now - _last_tap < DOUBLE_TAP_SECONDS:
 				_last_tap = -10.0
 				commanded.emit(RaceSim.Command.USE)
@@ -50,18 +61,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		# Fires mid-swipe, no waiting for the finger to lift. Keep going in a new
 		# direction (up, then straight down) and the next move fires too.
+		if now - _seen[event.index] > REST: # It rested on the glass: a fresh start.
+			_last.erase(event.index)
+			_starts[event.index] = event.position - event.relative
+			_began[event.index] = now
+		_seen[event.index] = now
 		var had: Vector2 = _last.get(event.index, Vector2.ZERO)
 		if had != Vector2.ZERO and _direction(event.relative) == had:
 			_starts[event.index] = event.position # Still the same swipe.
+			_began[event.index] = now
 			return
 		var move: Vector2 = event.position - _starts[event.index]
-		if move.length() < (SWIPE_PIXELS if had == Vector2.ZERO else NEXT_PIXELS):
+		var wide := maxf(absf(move.x), absf(move.y))
+		var clear := wide >= STRAIGHT * minf(absf(move.x), absf(move.y))
+		if wide < (NEXT_PIXELS if had != Vector2.ZERO else SWIPE_PIXELS if clear else UNSURE_PIXELS):
+			if now - _began[event.index] > SLOW:
+				_starts[event.index] = event.position
+				_began[event.index] = now
 			return
 		var dir := _direction(move)
 		_starts[event.index] = event.position
+		_began[event.index] = now
 		if dir == had:
 			return
 		_last[event.index] = dir
+		_swiped[event.index] = true
 		commanded.emit(MOVES[dir])
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode

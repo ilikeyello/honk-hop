@@ -33,14 +33,23 @@ const KNOCKED_TIME := 2.0   ## How long a crashed-into obstacle is gone.
 const GRID_GAP := 3.2       ## Staggered start: metres between grid spots.
 const RAMP_BOOST := 1.0
 const RAMP_BOOST_SPEED := 1.3 ## Times normal speed.
-const RAMP_LATE := 0.08     ## Still counts this long after leaving the ramp.
+const RAMP_LATE := 0.13     ## Still counts this long after leaving the ramp.
 
 const RAMP_LAUNCH := 12.0
 const SLAM_SPEED := 38.0    ## Swiping down in the air: straight down, landing in a duck.
 const DUCK_TIME := 0.6
 const JUMP_SNAP := 1.35     ## A plain jump is this much heavier: same height, less floating.
 const REMEMBER := 0.3       ## Seconds a swipe is remembered, so it can fire on landing.
-const LATE_JUMP := 0.1      ## You can still jump this long after rolling off a roof.
+
+# Hits are kind: you should feel like you just made it.
+const NOSE := 1.2           ## Metres before the middle of your car that touch an obstacle...
+const STOMP_REACH := 0.8    ## Falling on top of it: bounce.
+const NOSE_VEHICLE := 1.3   ## ...or a car or bus.
+const TAIL := 0.3           ## Behind you hardly counts.
+const SIDE := 0.45          ## Sideways into a bus: only if it's really next to you.
+const JUST_JUMPED := 0.15   ## You're on your way up: good enough for anything you can jump.
+const DUCK_LATE := 0.12     ## Popping up from a duck a blink too early is fine.
+const ALMOST_PAST := 0.14   ## A bus that's gone this soon isn't a wall: your swipe just waits for it.
 
 const KART_LENGTH := 2.8
 const SHOVE_REACH := 2.6
@@ -82,6 +91,7 @@ var caught := false      ## Bumped again while they were there.
 const REVIVE_SAFE := 2.5  ## After buying another chance: nothing hurts you for this long...
 const REVIVE_ROOM := 70.0 ## ...and this much road is empty.
 const SIDE_HIT := 0.15   ## Hitting something this soon after a lane change is a side bump.
+var hurry := 1.0         ## How much faster than normal the whole game runs. Keeps the kindness the same.
 var countdown := 0.0
 var time := 0.0
 var running := false
@@ -125,6 +135,7 @@ func setup(names: Array[String], track_features: Array[TrackFeature], race_lengt
 	one_life = false
 	chase = 0.0
 	caught = false
+	hurry = 1.0
 	attacks.clear()
 	_movers.clear()
 	_rng.seed = race_seed
@@ -192,6 +203,7 @@ func revive() -> Array[int]:
 	r.speed = Tuning.num("kart_speed") * 0.7
 	r.safe_time = REVIVE_SAFE
 	r.swipes.clear()
+	r.doom = null
 	r.set_state(RacerState.State.DRIVE)
 	chase = 0.0
 	caught = false
@@ -244,7 +256,8 @@ func command(id: int, cmd: Command) -> void:
 	var upright := cmd == Command.UP or cmd == Command.DOWN
 	r.swipes = r.swipes.filter(func(s: Array) -> bool:
 		return s[0] != cmd and not (upright and (s[0] == Command.UP or s[0] == Command.DOWN)))
-	r.swipes.append([cmd, time + REMEMBER])
+	r.swipes.append([cmd, time + REMEMBER * hurry])
+	_run_swipes(r) # Right now, not at the next tick.
 
 
 ## 0 at the start line, 1 at the finish.
@@ -432,6 +445,8 @@ func _tick_timers(r: RacerState, dt: float) -> void:
 	var done := (r.is_stunned() and r.state_time >= r.stun_total) \
 			or (r.state == RacerState.State.DUCK and r.state_time >= DUCK_TIME)
 	if done:
+		if r.state == RacerState.State.DUCK:
+			r.ducked = time
 		if r.is_stunned():
 			r.safe_time = 1.0
 		r.set_state(RacerState.State.DRIVE if r.grounded else RacerState.State.AIR)
@@ -455,13 +470,15 @@ func _do_swipe(r: RacerState, cmd: Command) -> bool:
 		return true
 	if cmd != Command.USE and r.close_call < 0.0 and _about_to_hit(r):
 		r.close_call = time
+	if cmd == Command.UP and not r.grounded and time - r.rolled_off <= Tuning.num("late_jump") * hurry and not _in_ramp_zone(r):
+		r.height = maxf(r.height, r.rolled_from) # Phantom jump: as if you were still on the edge.
 	match cmd:
 		Command.USE:
 			_use_item(r)
 		Command.LEFT:
-			_change_lane(r, -1)
+			return _change_lane(r, -1)
 		Command.RIGHT:
-			_change_lane(r, 1)
+			return _change_lane(r, 1)
 		Command.UP:
 			if _in_ramp_zone(r):
 				r.left_ramp = -10.0
@@ -469,7 +486,7 @@ func _do_swipe(r: RacerState, cmd: Command) -> bool:
 				_launch(r, RAMP_LAUNCH)
 				_boost(r, RAMP_BOOST * r.perks.ramp_time, Tuning.num("kart_speed") * RAMP_BOOST_SPEED, true)
 				happened.emit(&"ramp", r.id, -1)
-			elif not r.grounded and time - r.rolled_off > LATE_JUMP:
+			elif not r.grounded and time - r.rolled_off > Tuning.num("late_jump") * hurry:
 				return false
 			elif r.spring_time > 0.0:
 				_launch(r, Tuning.num("jump_power") * Items.SPRING_JUMP * sqrt(r.perks.jump))
@@ -509,17 +526,21 @@ func _launch(r: RacerState, up_speed: float, weight := 1.0) -> void:
 		r.set_state(RacerState.State.AIR)
 
 
-func _change_lane(r: RacerState, dir: int) -> void:
+## Returns false if it has to wait for a blink.
+func _change_lane(r: RacerState, dir: int) -> bool:
 	var target := r.lane_index + dir
 	if absi(target) > 1:
 		happened.emit(&"curb", r.id, dir)
-		return
+		return true
 	var wall := vehicle_beside(r, target)
 	if wall:
+		var to_go := gap_to(wall, r) + wall.half_length + SIDE
+		if to_go < maxf(r.speed - wall.speed, 1.0) * ALMOST_PAST * hurry:
+			return false
 		happened.emit(&"curb", r.id, dir) # Bumped the side of a bus. No harm done...
 		if one_life and _try_stun(r, RacerState.State.SPIN, SPIN_TIME): # ...unless the police is after you.
 			happened.emit(&"scrape", r.id, wall.id)
-		return
+		return true
 	var rival := _racer_beside(r, target)
 	if rival:
 		var beyond := target + dir
@@ -531,10 +552,11 @@ func _change_lane(r: RacerState, dir: int) -> void:
 		else:
 			r.speed *= 0.95
 			happened.emit(&"bounce", r.id, rival.id)
-			return
+			return true
 	r.lane_index = target
 	r.last_swap = time
 	happened.emit(&"lane", r.id, dir)
+	return true
 
 
 func _racer_beside(r: RacerState, lane: int) -> RacerState:
@@ -607,6 +629,7 @@ func _fly(r: RacerState, dt: float) -> void:
 				r.left_ramp = time # Only a real ramp. A car roof is about as high!
 			_launch(r, 0.0) # Rolled off a ramp or a roof: just drop.
 			r.rolled_off = time
+			r.rolled_from = r.height
 			r.on_ramp = false
 		else:
 			r.height = ground
@@ -668,7 +691,7 @@ func _ramp_under(r: RacerState) -> TrackFeature:
 ## The glowing part at the top of the ramp (plus a blink after it).
 func _in_ramp_zone(r: RacerState) -> bool:
 	if not r.grounded:
-		return time - r.left_ramp < RAMP_LATE
+		return time - r.left_ramp < RAMP_LATE * hurry
 	var ramp := _ramp_under(r)
 	return ramp != null and gap_to(ramp, r) + ramp.half_length < TrackFeature.RAMP_ZONE
 
@@ -676,7 +699,7 @@ func _in_ramp_zone(r: RacerState) -> bool:
 ## Traffic right next to the racer in that lane, too tall to hop onto.
 func vehicle_beside(r: RacerState, lane: int) -> TrackFeature:
 	for f in _near:
-		if f.lane == lane and f.has_roof() and absf(gap_to(f, r)) < f.half_length + 1.0 and not _is_above(f, r):
+		if f.lane == lane and f.has_roof() and absf(gap_to(f, r)) < f.half_length + SIDE and not _is_above(f, r):
 			return f
 	return null
 
@@ -736,27 +759,76 @@ func _wake_surprises(dt: float) -> void:
 
 
 func _touch_features(r: RacerState) -> void:
+	_judge(r)
 	for f: TrackFeature in _near.duplicate():
-		if f.lane != r.lane_index or absf(gap_to(f, r)) > f.half_length + 0.8 or f.is_gone(time) or not f.is_active():
+		if f.lane != r.lane_index or f == r.doom or f.is_gone(time) or not f.is_active():
 			continue
-		if time - r.touched.get(f.id, -10.0) < 1.5:
+		var gap := gap_to(f, r)
+		if absf(gap) > f.half_length + NOSE_VEHICLE or time - r.touched.get(f.id, -10.0) < 1.5:
 			continue
 		if r.height < f.base - 0.5: # It's up on a roof, we're below.
 			continue
 		if not f.is_hazard():
-			_touch_goodie(r, f)
+			if absf(gap) <= f.half_length + 0.8:
+				_touch_goodie(r, f)
 		elif f.has_roof():
-			if not _is_above(f, r):
-				_hit_vehicle(r, f)
-		elif gap_to(f, r) > -0.2 and r.height < TrackFeature.CLEAR_HEIGHTS[f.kind]:
-			# (Only from the front: swapping lanes right after a row is safe.)
-			var can_duck := f.kind == TrackFeature.Kind.PIPE or f.kind == TrackFeature.Kind.SIGN
-			if can_duck and (r.state == RacerState.State.DUCK or r.state == RacerState.State.SLAM):
+			if _is_above(f, r) or gap < -f.half_length - TAIL:
 				continue
-			if not r.grounded and r.vertical_speed <= 0.0 and f.lands_on_top(r.height):
-				_stomp(r, f)
+			if gap <= 0.0 or ((r.is_stunned() or r.safe_time > 0.0) and gap < f.half_length + 0.8):
+				_hit_vehicle(r, f) # Next to it, or nothing can hurt you now: it just pushes you aside.
 			else:
-				_touch_hazard(r, f)
+				_doom(r, f)
+		elif gap > 0.0 and gap < f.half_length + NOSE and r.height < TrackFeature.CLEAR_HEIGHTS[f.kind]:
+			# (Only from the front: swapping lanes right after a row is safe.)
+			var ducks := r.state == RacerState.State.SLAM and _is_safe_from(f, r)
+			if not r.grounded and r.vertical_speed <= 0.0 and f.lands_on_top(r.height) and not ducks:
+				if gap < f.half_length + STOMP_REACH:
+					_stomp(r, f)
+			elif not _is_safe_from(f, r):
+				_doom(r, f)
+
+
+## You're touching it. It only becomes a crash if you don't do anything about it
+## in the next blink. See _judge().
+func _doom(r: RacerState, f: TrackFeature) -> void:
+	if r.doom or r.is_stunned() or r.safe_time > 0.0:
+		return
+	r.doom = f
+	r.doom_at = time
+	r.doom_side = time - r.last_swap < SIDE_HIT
+
+
+func _judge(r: RacerState) -> void:
+	var f := r.doom
+	if f == null:
+		return
+	var away := f.lane != r.lane_index
+	if away or f.is_gone(time) or (_is_above(f, r) if f.has_roof() else _is_safe_from(f, r)):
+		r.doom = null
+		if not away and not f.has_roof():
+			r.touched[f.id] = time
+			if r.state == RacerState.State.AIR: # A little lift, so you don't jump right through it.
+				r.height = maxf(r.height, TrackFeature.CLEAR_HEIGHTS[f.kind] * 0.5)
+		happened.emit(&"saved", r.id, f.id) # Phew!
+	elif time - r.doom_at >= Tuning.num("last_chance") * sqrt(hurry):
+		r.doom = null
+		if f.has_roof():
+			_hit_vehicle(r, f)
+		else:
+			_touch_hazard(r, f)
+
+
+## High enough, low enough, or at least doing the right thing just in time.
+func _is_safe_from(f: TrackFeature, r: RacerState) -> bool:
+	if f.is_cleared_at(r.height):
+		return true
+	var solve := f.solve()
+	if solve == TrackFeature.Solve.DUCK or solve == TrackFeature.Solve.EITHER:
+		if r.state == RacerState.State.DUCK or r.state == RacerState.State.SLAM or time - r.ducked < DUCK_LATE:
+			return true
+	if solve == TrackFeature.Solve.JUMP or solve == TrackFeature.Solve.EITHER:
+		return r.state == RacerState.State.AIR and r.vertical_speed > 0.0 and r.state_time < JUST_JUMPED
+	return false
 
 
 ## Came down on top of it: a bouncy landing, never a crash.
@@ -845,7 +917,7 @@ func _hit_vehicle(r: RacerState, f: TrackFeature) -> void:
 
 ## Escape: did you slide into it sideways, instead of driving into it?
 func _from_the_side(r: RacerState) -> bool:
-	return one_life and time - r.last_swap < SIDE_HIT
+	return one_life and r.doom_side
 
 
 func _boost(r: RacerState, seconds: float, top_speed: float, can_ram := false) -> void:

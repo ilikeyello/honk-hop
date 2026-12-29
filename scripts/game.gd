@@ -521,6 +521,7 @@ func _physics_process(dt: float) -> void:
 	Engine.time_scale = 1.0 if in_menu or on_podium else Tuning.num("game_speed")
 	if _endless and sim.racers[0].finish_time < 0.0:
 		Engine.time_scale *= _run_speed()
+		sim.hurry = _run_speed()
 	if in_menu or on_podium:
 		if _online:
 			_keep_going(dt)
@@ -840,6 +841,10 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 				_count("rows")
 				_clean_rows += 1
 				_sfx.play(&"tick", 0.8, 0.8 + minf(other, 14) * 0.07)
+		&"saved": # Made it at the very last moment.
+			_fx.sparkle(at + Vector3.UP)
+			if mine:
+				_sfx.play(&"ting", 0.45, 1.5)
 		&"close":
 			if mine:
 				_sfx.play(&"wind", 0.7, 1.3) # Just a sound: it must not feel like a boost.

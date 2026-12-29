@@ -28,8 +28,12 @@ const ROOFS := { Kind.CAR: 1.45, Kind.BUS: 2.9 }
 ## Coming down on top of something is never a crash. How far below the top
 ## (in metres) still counts as "on top" while you're falling.
 const TOP_GRACE := 0.7
-const ROOF_GRACE := 0.4
+const ROOF_GRACE := 0.6
 const ROOF_GRACE_FALLING := 0.85
+
+## Good enough! This much (of the height, and in metres) can be missing.
+const CLOSE_ENOUGH := 0.35
+const CLOSE_ENOUGH_MAX := 0.35
 
 ## Moving traffic pulls away when the first racer gets this close, drives on for
 ## a while and then parks. That way nobody meets a car in the wrong place.
@@ -110,6 +114,13 @@ func has_roof() -> bool:
 ## Is somebody at this height on top of it (or just about)?
 func can_drive_on(height: float, falling := false) -> bool:
 	return has_roof() and height >= ROOFS[kind] - (ROOF_GRACE_FALLING if falling else ROOF_GRACE)
+
+
+func is_cleared_at(height: float) -> bool:
+	var top: float = CLEAR_HEIGHTS[kind]
+	if solve() == Solve.AROUND: # No jumping over these.
+		return height >= top
+	return height >= top - minf(top * CLOSE_ENOUGH, CLOSE_ENOUGH_MAX)
 
 
 ## Falling onto it from above? Then you bounce off instead of crashing.
