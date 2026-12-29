@@ -574,8 +574,8 @@ func _drive(r: RacerState, dt: float) -> void:
 		r.track_distance += r.speed * dt
 		return
 	# Everything gets faster towards the finish.
-	var hurry := 1.0 + Tuning.num("speed_up") * progress(r)
-	var target := Tuning.num("kart_speed") * r.pace * hurry * speed_bonus(r) * r.perks.top_speed
+	var late_push := 1.0 + Tuning.num("speed_up") * progress(r)
+	var target := Tuning.num("kart_speed") * r.pace * late_push * speed_bonus(r) * r.perks.top_speed
 	var rate := ACCEL * r.perks.accel
 	if r.state == RacerState.State.FLAT:
 		target = CRASH_SPEED
@@ -585,7 +585,7 @@ func _drive(r: RacerState, dt: float) -> void:
 		target = maxf(Items.ROCKET_SPEED, Tuning.num("boost_speed") + 5.0)
 		rate = ACCEL * 4.0
 	elif r.boost_time > 0.0:
-		target = r.boost_speed * hurry
+		target = r.boost_speed * late_push
 		rate = ACCEL * 3.0
 	if not r.is_stunned():
 		target *= 1.0 + r.rubber
