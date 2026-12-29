@@ -134,4 +134,10 @@ def womp(t, k):  # Wah, wah, wah, waaaah.
     mouth = 0.35 + 0.65 * math.sin(math.pi * min(1, local / long * 1.15 + 0.1))
     return (soft_square(f * t) * mouth + 0.5 * tri(f * t)) * max(0, 1 - local / long) ** 0.45
 save("womp", 1.8, womp, 0.5)
+
+# Police: weeee-oooo, weeee-oooo. Plays again and again while they're close.
+ph9 = tone(lambda t, k: 760 + 330 * math.sin(math.tau * 2 * k - math.pi / 2))
+save("siren", 1.1, lambda t, k: (soft_square(ph9(t, k)) + 0.4 * sine(ph9(t, k) * 2)) * min(1, k * 12, (1 - k) * 12), 0.4)
+nb9 = noise_band()
+save("screech", 0.5, lambda t, k: (nb9(2300 + 500 * math.sin(40 * t), 0.08) + 0.3 * soft_square((1500 - 500 * k) * t)) * (1 - k) ** 0.7 * min(1, k * 15), 0.5)
 print("ok")

@@ -14,7 +14,7 @@ const SLIDERS := {
 	"boost_speed": ["Boost speed", 32.0, 20.0, 60.0, 1.0],
 	"jump_power": ["Jump power", 9.6, 5.0, 18.0, 0.2],
 	"gravity": ["Gravity", 26.0, 10.0, 50.0, 1.0],
-	"dodge_bonus": ["Top speed from dodging", 0.18, 0.0, 0.6, 0.02],
+	"dodge_bonus": ["Extra speed for not crashing", 0.18, 0.0, 0.6, 0.02],
 	"speed_up": ["Extra speed by the end", 0.05, 0.0, 0.6, 0.05],
 	"rubber_band": ["Rubber band", 0.4, 0.0, 1.0, 0.05],
 	"bot_skill": ["Bot skill", 0.5, 0.0, 1.0, 0.05],
@@ -26,6 +26,8 @@ const SLIDERS := {
 	"camera_fov": ["Camera zoom out", 54.0, 35.0, 85.0, 1.0],
 	"run_start": ["INFINITE: start speed", 1.0, 0.6, 2.0, 0.05],
 	"run_top": ["INFINITE: top speed", 1.7, 1.0, 3.0, 0.05],
+	"run_time": ["INFINITE: seconds to get fast", 110, 20, 400, 10],
+	"run_chase": ["INFINITE: seconds the cops stay close", 10, 3, 60, 1],
 	"run_ramp": ["INFINITE: metres to get hard", 2500, 500, 10000, 250],
 	"run_height": ["INFINITE: camera height", 3.7, 1.5, 10.0, 0.1],
 	"run_back": ["INFINITE: camera distance", 5.2, 3.0, 14.0, 0.1],
@@ -51,7 +53,7 @@ const PICKS := { "only_obstacle": -1, "only_item": -1 }
 
 ## These are only about you. Everything else has to be the same for a whole party.
 const PERSONAL: Array[String] = ["no_crash", "autopilot", "demo_friends", "free_coins", "show_stats", "game_speed", "camera_height", "camera_back", "camera_fov",
-	"run_start", "run_top", "run_ramp", "run_height", "run_back", "run_fov", "run_side"]
+	"run_start", "run_top", "run_time", "run_chase", "run_ramp", "run_height", "run_back", "run_fov", "run_side"]
 
 ## Rules of a private game. They win from the values below while it lasts.
 static var rules := {}

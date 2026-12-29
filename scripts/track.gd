@@ -492,6 +492,23 @@ func clear_view(distance: float, sideways: float, reach: float) -> void:
 			f.node.visible = not blocks
 
 
+## The end of a run: cars and buses between `eye` and `target` turn see-through.
+func clear_shot(eye: Vector3, target: Vector3) -> void:
+	for f: TrackFeature in _features.values():
+		if not f.has_roof():
+			continue
+		var box := AABB(Vector3(-1.5, 0, -f.half_length - 0.3), Vector3(3.0, TrackFeature.ROOFS[f.kind] + 0.4, f.half_length * 2.0 + 0.6))
+		var to_box := f.node.global_transform.affine_inverse()
+		var blocks := box.has_point(to_box * eye) or box.intersects_segment(to_box * eye, to_box * target) != null
+		if blocks != _hidden.has(f.id):
+			if blocks:
+				_hidden[f.id] = true
+			else:
+				_hidden.erase(f.id)
+			for mi: MeshInstance3D in f.node.find_children("*", "MeshInstance3D", true, false):
+				mi.material_override = _ghost if blocks else null
+
+
 func remove_feature(feature_id: int) -> void:
 	_hidden.erase(feature_id)
 	if _features.has(feature_id):

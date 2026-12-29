@@ -55,7 +55,7 @@ const RUBBER_GAP := 45.0     ## Metres behind the leader for the full effect.
 
 # Skill rewards.
 const START_WINDOW := 0.2    ## Seconds around the green light for a start boost.
-const DODGES_TO_MAX := 10     ## Rows to dodge in a row for the full speed bonus.
+const FULL_SPEED_AFTER := 45.0 ## Seconds without a crash for the full speed bonus.
 
 # Attacks: the target gets a warning, and has to change lanes at the right moment.
 # (How long that moment lasts is "dodge_window" in tuning.gd.)
@@ -74,7 +74,12 @@ const COUNT_STEP := 0.85
 var racers: Array[RacerState] = []
 var features: Array[TrackFeature] = []
 var length := 1.0        ## Start line to finish line, in metres.
-var one_life := false    ## Infinite run: racer 0 is out after one crash.
+
+# Infinite run: racer 0 is alone, with the police behind.
+var one_life := false    ## Head-on crash = out. Bump into something sideways and you only spin...
+var chase := 0.0         ## ...but then the police is right behind you, for this many seconds.
+var caught := false      ## Bumped again while they were there.
+const SIDE_HIT := 0.15   ## Hitting something this soon after a lane change is a side bump.
 var countdown := 0.0
 var time := 0.0
 var running := false
@@ -116,6 +121,8 @@ class Attack:
 func setup(names: Array[String], track_features: Array[TrackFeature], race_length: float, race_seed := 1, spots: Array = []) -> void:
 	features.clear()
 	one_life = false
+	chase = 0.0
+	caught = false
 	attacks.clear()
 	_movers.clear()
 	_rng.seed = race_seed
@@ -256,12 +263,15 @@ func step(dt: float) -> void:
 			finished_count += 1
 			r.place = finished_count
 			happened.emit(&"finish", r.id, -1)
-	if one_life and racers[0].state == RacerState.State.FLAT and racers[0].finish_time < 0.0:
+	if one_life and racers[0].finish_time < 0.0:
 		var r := racers[0]
-		r.finish_time = time
-		r.speed = 0.0
-		r.stun_total = 5.0 # Nobody's in a hurry anymore.
-		happened.emit(&"over", 0, -1)
+		chase = maxf(0.0, chase - dt * (3.0 if r.boost_time > 0.0 or r.rocket_time > 0.0 else 1.0)) # A turbo shakes them off.
+		if caught or r.state == RacerState.State.FLAT:
+			r.finish_time = time
+			if not caught:
+				r.speed = 0.0
+				r.stun_total = 5.0 # Nobody's in a hurry anymore.
+			happened.emit(&"over", 0, int(caught))
 	_rank()
 
 
@@ -373,6 +383,8 @@ func _lay_trap(id: int, lane: int, distance: float, base: float) -> void:
 
 func _tick_timers(r: RacerState, dt: float) -> void:
 	r.state_time += dt
+	if not r.is_stunned():
+		r.rolling += dt
 	r.boost_time = maxf(0.0, r.boost_time - dt)
 	r.turbo_time = maxf(0.0, r.turbo_time - dt)
 	r.safe_time = maxf(0.0, r.safe_time - dt)
@@ -456,6 +468,7 @@ func _about_to_hit(r: RacerState) -> bool:
 
 func _launch(r: RacerState, up_speed: float, weight := 1.0) -> void:
 	r.grounded = false
+	r.on_ramp = false
 	r.weight = weight
 	r.rolled_off = -10.0
 	r.vertical_speed = up_speed
@@ -468,8 +481,11 @@ func _change_lane(r: RacerState, dir: int) -> void:
 	if absi(target) > 1:
 		happened.emit(&"curb", r.id, dir)
 		return
-	if vehicle_beside(r, target):
-		happened.emit(&"curb", r.id, dir) # Bumped the side of a bus. No harm done.
+	var wall := vehicle_beside(r, target)
+	if wall:
+		happened.emit(&"curb", r.id, dir) # Bumped the side of a bus. No harm done...
+		if one_life and _try_stun(r, RacerState.State.SPIN, SPIN_TIME): # ...unless the police is after you.
+			happened.emit(&"scrape", r.id, wall.id)
 		return
 	var rival := _racer_beside(r, target)
 	if rival:
@@ -499,7 +515,7 @@ func _racer_beside(r: RacerState, lane: int) -> RacerState:
 
 func _drive(r: RacerState, dt: float) -> void:
 	if r.finish_time >= 0.0:
-		r.speed = move_toward(r.speed, 0.0, 9.0 * dt)
+		r.speed = move_toward(r.speed, 0.0, (30.0 if one_life else 9.0) * dt)
 		r.track_distance += r.speed * dt
 		return
 	# Everything gets faster towards the finish.
@@ -527,9 +543,10 @@ func _drive(r: RacerState, dt: float) -> void:
 	r.track_distance += r.speed * dt
 
 
-## Every row you dodge makes you a little faster. A crash takes it all away.
+## Not crashing makes you faster, so slowly that you hardly notice. A crash
+## takes it all away. (An infinite run speeds up in its own way, see game.gd.)
 func speed_bonus(r: RacerState) -> float:
-	return 1.0 + Tuning.num("dodge_bonus") * minf(float(r.streak) / DODGES_TO_MAX, 1.0)
+	return 1.0 if one_life else 1.0 + Tuning.num("dodge_bonus") * minf(r.rolling / FULL_SPEED_AFTER, 1.0)
 
 
 func _update_rubber_band() -> void:
@@ -553,12 +570,14 @@ func _fly(r: RacerState, dt: float) -> void:
 	var ground := _ground_height(r)
 	if r.grounded:
 		if ground < r.height - 0.35:
-			if _ramp_under(r) == null and r.height < TrackFeature.RAMP_HEIGHT + 0.1:
-				r.left_ramp = time
+			if r.on_ramp and _ramp_under(r) == null:
+				r.left_ramp = time # Only a real ramp. A car roof is about as high!
 			_launch(r, 0.0) # Rolled off a ramp or a roof: just drop.
 			r.rolled_off = time
+			r.on_ramp = false
 		else:
 			r.height = ground
+			r.on_ramp = _ramp_under(r) != null
 			return
 	r.vertical_speed -= Tuning.num("gravity") * r.weight * dt
 	r.height += r.vertical_speed * dt
@@ -761,7 +780,11 @@ func _touch_hazard(r: RacerState, f: TrackFeature) -> void:
 			_gone_for(f, 4.0)
 			happened.emit(&"smash", r.id, f.id)
 			if r.boost_time <= 0.0: # With a boost you smash right through!
-				_try_stun(r, RacerState.State.FLAT, CRASH_TIME)
+				_try_stun(r, RacerState.State.SPIN if _from_the_side(r) else RacerState.State.FLAT, SPIN_TIME if _from_the_side(r) else CRASH_TIME)
+		_ when _from_the_side(r):
+			if _try_stun(r, RacerState.State.SPIN, SPIN_TIME):
+				_gone_for(f, KNOCKED_TIME)
+				happened.emit(&"scrape", r.id, f.id)
 		_:
 			if _try_stun(r, RacerState.State.FLAT, CRASH_TIME):
 				_gone_for(f, KNOCKED_TIME) # Sent flying. The lane is free for a moment.
@@ -772,8 +795,12 @@ func _touch_hazard(r: RacerState, f: TrackFeature) -> void:
 func _hit_vehicle(r: RacerState, f: TrackFeature) -> void:
 	# Only driving into it head-on is a crash. If it catches you from behind,
 	# it just nudges you aside.
-	if gap_to(f, r) > 0.0 and _try_stun(r, RacerState.State.FLAT, CRASH_TIME):
-		happened.emit(&"bonk", r.id, f.id)
+	if gap_to(f, r) > 0.0:
+		if _from_the_side(r):
+			if _try_stun(r, RacerState.State.SPIN, SPIN_TIME):
+				happened.emit(&"scrape", r.id, f.id)
+		elif _try_stun(r, RacerState.State.FLAT, CRASH_TIME):
+			happened.emit(&"bonk", r.id, f.id)
 	for lane: int in ([1, -1] if r.lane_index == 0 else [0]):
 		if vehicle_beside(r, lane) == null:
 			r.lane_index = lane
@@ -781,6 +808,11 @@ func _hit_vehicle(r: RacerState, f: TrackFeature) -> void:
 	# Boxed in: pop up onto the roof instead of getting stuck.
 	r.height = TrackFeature.ROOFS[f.kind]
 	_launch(r, 5.0)
+
+
+## Infinite run: did you slide into it sideways, instead of driving into it?
+func _from_the_side(r: RacerState) -> bool:
+	return one_life and time - r.last_swap < SIDE_HIT
 
 
 func _boost(r: RacerState, seconds: float, top_speed: float, can_ram := false) -> void:
@@ -820,9 +852,16 @@ func _try_stun(r: RacerState, how: RacerState.State, seconds: float) -> bool:
 	r.ram_time = 0.0
 	if how == RacerState.State.FLAT: # Only a real crash resets your speed.
 		r.streak = 0
+		r.rolling = 0.0
 		r.spoiled_row = r.next_row
 	r.stun_total = seconds * (r.perks.crash_time if how == RacerState.State.FLAT else 1.0)
 	r.set_state(how)
+	if one_life and how == RacerState.State.SPIN: # That gives the police time to catch up.
+		if chase > 0.0:
+			caught = true
+		else:
+			chase = Tuning.num("run_chase")
+			happened.emit(&"chased", r.id, -1)
 	return true
 
 

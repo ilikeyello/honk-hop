@@ -28,6 +28,7 @@ var _locked := -1
 var _beep_in := 0.0
 var _clock := 0.0
 var _coins: Coins
+var _cops: CopCar # Infinite run: right behind you.
 var _colors: Array[Color] = []
 var _looks: Array[Dictionary] = []
 var _stage: Stage
@@ -66,6 +67,8 @@ func _ready() -> void:
 	_coins = Coins.new()
 	add_child(_coins)
 	_coins.collected.connect(_on_coin)
+	_cops = CopCar.new(_sfx)
+	add_child(_cops)
 	var input := PlayerInput.new()
 	add_child(input)
 	input.commanded.connect(_on_player_command)
@@ -283,6 +286,8 @@ func _count(what: String, amount := 1) -> void:
 
 
 func _show_road(on: bool) -> void:
+	if not on:
+		_cops.stop()
 	_track.visible = on
 	_coins.visible = on
 	_trail.visible = on
@@ -305,7 +310,11 @@ func _new_race() -> void:
 	_record = false
 	_run_shown = false
 	_camera.close = _endless
+	_camera.police = 0.0
+	_camera.outro_side = 1.0
+	_cops.stop()
 	if _endless:
+		_cops.reset()
 		_track.build_endless()
 		_maker = CourseLayout.Maker.new(s)
 		while _maker.at < RUN_AHEAD:
@@ -381,10 +390,14 @@ func _heat() -> float:
 
 
 ## The whole game speeds up, jumps too. So everything stays possible, you just
-## have to be quicker.
+## have to be quicker. Only time counts, so you never feel a sudden step.
 func _run_speed() -> float:
-	var far := 1.0 - exp(-maxf(sim.racers[0].track_distance, 0.0) / Tuning.num("run_ramp"))
-	return lerpf(Tuning.num("run_start"), maxf(Tuning.num("run_top"), Tuning.num("run_start")), far)
+	return lerpf(Tuning.num("run_start"), maxf(Tuning.num("run_top"), Tuning.num("run_start")), _run_warm())
+
+
+## 0 at the start, slowly up to 1.
+func _run_warm() -> float:
+	return 1.0 - exp(-sim.time / Tuning.num("run_time"))
 
 
 ## New road in front, old road away, and once a lap everything jumps back.
@@ -502,7 +515,7 @@ func _process(dt: float) -> void:
 	var t := Engine.get_physics_interpolation_fraction()
 	for i in sim.racers.size():
 		var r := sim.racers[i]
-		var pace := (sim.speed_bonus(r) - 1.0) / maxf(Tuning.num("dodge_bonus"), 0.01)
+		var pace := _run_warm() if _endless else (sim.speed_bonus(r) - 1.0) / maxf(Tuning.num("dodge_bonus"), 0.01)
 		_karts[i].draw_state(r, _track, t, _rival_ahead(r), pace, dt)
 		var behind := sim.racers[0].track_distance - r.track_distance
 		_karts[i].fade(i > 0 and behind > 1.0 and behind < 10.0 and sim.racers[0].finish_time < 0.0 \
@@ -511,7 +524,14 @@ func _process(dt: float) -> void:
 			_trail.burn(i, r.track_distance, _karts[i].global_transform)
 	_track.animate(sim.time)
 	if _camera.close and sim.racers[0].finish_time < 0.0:
-		_track.clear_view(sim.racers[0].track_distance, _camera.sideways(), Tuning.num("run_back"))
+		_track.clear_view(sim.racers[0].track_distance, _camera.sideways(), Tuning.num("run_back") + _camera.police * 4.6)
+
+	if _endless:
+		var me_at := lerpf(sim.racers[0].prev_distance, sim.racers[0].track_distance, t)
+		_cops.chase(sim, _track, me_at, dt)
+		_camera.police = _cops.near
+		var danger := clampf(sim.chase * 0.7, 0.0, 1.0) if sim.racers[0].finish_time < 0.0 else 1.0 if sim.caught else 0.0
+		_hud.police.strength = move_toward(_hud.police.strength, danger, 3.0 * dt)
 
 	_draw_attacks(t)
 
@@ -519,6 +539,7 @@ func _process(dt: float) -> void:
 	if me.finish_time >= 0.0:
 		_since_finish += dt
 		if _endless:
+			_track.clear_shot(_camera.global_position, _karts[0].global_position + Vector3.UP)
 			if _since_finish > CARD_AFTER and not _run_shown:
 				_end_run()
 		elif _since_finish > PODIUM_AFTER:
@@ -743,8 +764,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 				_sfx.play(&"tick", 0.8, 0.8 + minf(other, 14) * 0.07)
 		&"close":
 			if mine:
-				_sfx.play(&"wind", 0.9, 1.3)
-				_camera.punch(4.0)
+				_sfx.play(&"wind", 0.7, 1.3) # Just a sound: it must not feel like a boost.
 		&"land":
 			kart.kick(-7.0)
 			_fx.puffs(at, 5)
@@ -852,8 +872,20 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 		&"punched":
 			_squash_fx(id)
 			_celebrate(other, id)
-		&"over": # The end of an infinite run.
-			_sfx.play(&"smash")
+		&"scrape": # Infinite run: slid into the side of something.
+			kart.kick(-6.0)
+			_track.knock(other, -1.0 if kart.lane_visual > 0.1 else 1.0)
+			_fx.stars(at)
+			_fx.smoke(at)
+			_sfx.play(&"bonk", loud, 1.1)
+			_sfx.play(&"screech", loud)
+			_camera.shake(0.5)
+			_buzz(50)
+		&"over": # The end of an infinite run. other = 1: the police got you.
+			# The camera swings round over the emptiest side of the road.
+			var lane := sim.racers[0].lane_index
+			_camera.outro_side = -1.0 if lane == 1 or lane == 0 and _bus_beside(1) else 1.0
+			_sfx.play(&"screech" if other == 1 else &"smash")
 			_hud.end_race()
 			_buzz(120)
 		&"finish":
@@ -863,6 +895,13 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 				_sfx.play(&"honk")
 				_hud.end_race()
 				SaveData.save()
+
+
+func _bus_beside(lane: int) -> bool:
+	for f in sim.near_features():
+		if f.lane == lane and f.has_roof() and absf(sim.gap_to(f, sim.racers[0])) < f.half_length + 9.0:
+			return true
+	return false
 
 
 ## Shows on the target itself if your attack worked.

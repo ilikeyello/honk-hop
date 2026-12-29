@@ -18,6 +18,7 @@ var _progress: RaceProgress
 var lock_on: LockOn
 var warning: IncomingWarning
 var paint: PaintSplat
+var police: CopGlow
 var _lights: StartLights
 var _timers: PowerTimers
 var _hint: SwipeHint
@@ -60,10 +61,11 @@ func _ready() -> void:
 	_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_lines)
 
+	police = CopGlow.new()
 	lock_on = LockOn.new()
 	paint = PaintSplat.new()
 	warning = IncomingWarning.new()
-	for layer_part: Control in [lock_on, paint, warning]:
+	for layer_part: Control in [police, lock_on, paint, warning]:
 		layer_part.set_anchors_preset(Control.PRESET_FULL_RECT)
 		layer_part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_root.add_child(layer_part)
@@ -100,6 +102,7 @@ func _ready() -> void:
 ## `run_best` = metres to beat in an infinite run. Leave it out for a race.
 func reset(just_fun := false, run_best := -1) -> void:
 	_run_best = run_best
+	police.strength = 0.0
 	_best_row.visible = run_best > 0
 	_best.text = "%s m" % UiKit.commas(maxi(run_best, 0))
 	_best.add_theme_color_override("font_color", Palette.WHITE)

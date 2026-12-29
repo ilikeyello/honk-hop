@@ -882,6 +882,13 @@ def town_car(kind):
     if kind == "sedan":
         for x in (.12, -.3):
             stripe(p, [(1.95, .82), (.95, .91)], x, x + .18, "White")
+    if kind == "police":  # White doors, a push bar, and two lamps that flash (their own parts).
+        p.mirror(lambda k: [p.box((k * .955, -.2, .64), (.05, 1.7, .42), "White", 0), p.box((k * .985, -.2, .66), (.03, .3, .3), "Yellow", 0, rot=(("X", 45),)),
+                            p.box((k * .42, 2.3, .56), (.12, .16, .56), "Metal", .03)])
+        p.box((0, 2.32, .7), (1.2, .12, .12), "Metal", .03).box((0, 2.32, .44), (1.2, .12, .12), "Metal", .03)
+        p.box((0, -.33, 1.46), (1.22, 1.16, .05), "White", 0).box((0, -1.76, .95), (1.3, .5, .06), "White", 0).box((0, 1.5, .95), (1.3, .8, .05), "White", 0, rot=(("X", -5),))
+        p.box((0, -.32, 1.5), (1.24, .4, .1), "Dark", .03)
+        return [p] + [Part(name, (x, -.32, 1.53)).box((0, 0, .14), (.5, .34, .28), color, .06, top=(.8, .7)) for name, x, color in (("LampRed", -.33, "Red"), ("LampBlue", .33, "Blue"))]
     return [p]
 
 
@@ -1072,7 +1079,7 @@ STAND = {"stand_" + who: (lambda who=who: standing(who)) for who in PEOPLE}
 STAND["podium"] = podium
 GOODIES = dict(coin=coin, item_box=item_box, turbo=turbo, rocket=rocket, shield=shield, glove=glove, spill=spill, puddle=puddle, horn=horn, spring=spring, magnet=magnet, paint=paint, drone=drone, hook=hook)
 ROAD = dict(cones=cones, barricade=barricade, barrel=barrel, boom=boom, boxes=boxes, oil=oil, pipe=pipe, sign=sign, closed=closed, dumpster=dumpster, bollards=bollards, ramp=ramp)
-TRAFFIC = {"car_" + kind: (lambda kind=kind: town_car(kind)) for kind in ("sedan", "taxi", "pickup", "van")}
+TRAFFIC = {"car_" + kind: (lambda kind=kind: town_car(kind)) for kind in ("sedan", "taxi", "pickup", "van", "police")}
 TRAFFIC["bus"] = bus
 CITY = dict(bld_shop=bld_shop, bld_brownstone=bld_brownstone, bld_office=bld_office, bld_garage=bld_garage, tree=tree, street_lamp=street_lamp, traffic_light=traffic_light, hydrant=hydrant, bench=bench, bin=bin, tyres=tyres, bus_stop=bus_stop)
 ASSETS = {**CARS, **WHEELS, **EXTRAS, **DRIVERS, **STAND, **GOODIES, **ROAD, **TRAFFIC, **CITY}

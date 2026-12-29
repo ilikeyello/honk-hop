@@ -35,10 +35,12 @@ var stun_total := 1.0
 var rocket_time := 0.0
 var shield_time := 0.0
 var rubber := 0.0                ## Current catch-up bonus, e.g. 0.05 = 5% faster.
-var streak := 0                  ## Obstacles rows dodged since the last crash. Makes you faster.
+var streak := 0                  ## Obstacle rows dodged since the last crash.
+var rolling := 0.0               ## Seconds since the last crash. Slowly makes you faster.
 var next_row := 0                ## Next course row to pass.
 var spoiled_row := -1            ## Row you crashed in: it doesn't count as dodged.
 var ram_time := 0.0              ## While above zero, bumping a rival spins them.
+var on_ramp := false             ## Standing on a ramp right now (not on a car!).
 var left_ramp := -10.0           ## Race time when you rolled off a ramp.
 var start_pressed := -1.0        ## Countdown seconds left when UP was swiped.
 var spring_time := 0.0
