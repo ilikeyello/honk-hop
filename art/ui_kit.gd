@@ -145,7 +145,7 @@ static func _let_scroll(node: Node) -> void:
 
 
 ## A button that is a price with a coin.
-static func price_button(coins: int, can_pay: bool, action: Callable) -> Button:
+static func price_button(coins: int, can_pay: bool, action: Callable, money := "coin") -> Button:
 	var b := button("", 26, GREEN if can_pay else Palette.BLENDER["Metal"], action)
 	b.custom_minimum_size = Vector2(146, 64)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -157,7 +157,7 @@ static func price_button(coins: int, can_pay: bool, action: Callable) -> Button:
 	r.offset_bottom = -6
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(r)
-	r.add_child(picture("coin", 34))
+	r.add_child(picture(money, 34))
 	r.add_child(text(commas(coins), fit(commas(coins), 26, 86)))
 	return b
 

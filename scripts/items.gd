@@ -34,8 +34,8 @@ const CHANCES := {
 	3: [18, 6, 6, 16, 0, 10, 10, 4, 12, 8, 10],
 	4: [18, 18, 0, 12, 0, 14, 10, 0, 8, 10, 10],
 }
-## All alone (infinite run): only things that help you.
-const SOLO: Array = [24, 12, 24, 0, 0, 0, 18, 22, 0, 0, 0]
+## All alone (Escape): things that help you, and things to throw at the police.
+const SOLO: Array = [20, 10, 20, 8, 20, 7, 15, 18, 8, 6, 6]
 
 
 ## What's running on this racer right now: { Kind: seconds left }.
@@ -45,6 +45,12 @@ static func running(r: RacerState) -> Dictionary:
 		if pair[1] > 0.0:
 			out[pair[0]] = pair[1]
 	return out
+
+
+## Runs for a while. In Escape these start by themselves; the others wait in
+## your slot for the police.
+static func is_timed(kind: int) -> bool:
+	return TIMES.has(kind)
 
 
 static func is_attack(kind: int) -> bool:

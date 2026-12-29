@@ -5,7 +5,7 @@ extends CanvasLayer
 ## Garage and Toolbox. The other pages live in page_*.gd.
 
 signal play_pressed
-signal run_pressed ## Infinite run.
+signal run_pressed ## Escape.
 signal private_pressed(rules: Dictionary, looks: Array[Dictionary]) ## A private match: Tuning values, and your friends.
 signal debug_pressed
 signal settings_changed
@@ -36,6 +36,7 @@ var _gap: Control
 var _title: Control
 var _pages := {}
 var _wallet: Label
+var _wrenches: Label
 var _shop: PageShop
 var _challenges: PageChallenges
 var _shown_xp := 0
@@ -130,7 +131,9 @@ func go_to(where: Page) -> void:
 
 func refresh() -> void:
 	_wallet.text = "Free!" if Tuning.on("free_coins") else UiKit.short(SaveData.coins)
-	_wallet.add_theme_font_size_override("font_size", UiKit.fit(_wallet.text, 27, 88))
+	_wrenches.text = "Free!" if Tuning.on("free_coins") else UiKit.short(SaveData.wrenches)
+	for money: Label in [_wallet, _wrenches]:
+		money.add_theme_font_size_override("font_size", UiKit.fit(money.text, 25, 66))
 	_level.fill(SaveData.xp, SaveData.xp)
 	_shown_xp = SaveData.xp
 	_badge.get_child(0).text = str(SaveData.boxes)
@@ -445,28 +448,33 @@ func _build_top(col: Control) -> void:
 	_level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_level.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(_level)
-	var wallet := UiKit.button("", 28, Palette.PURPLE, go_to.bind(Page.COINS))
-	wallet.custom_minimum_size = Vector2(178, 64)
-	wallet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(wallet)
-	var row := UiKit.row(6)
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 10
-	row.offset_right = -16
-	row.offset_bottom = -6
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wallet.add_child(row)
-	row.add_child(UiKit.picture("coin", 42))
-	_wallet = UiKit.text("0", 27)
-	_wallet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(_wallet)
-	row.add_child(UiKit.text("+", 34, Palette.LIME))
+	_wallet = _money(top, "coin", Page.COINS)
+	_wrenches = _money(top, "wrench", Page.POWERS) # Only from Escape, so no store.
 	var gear := UiKit.button("", 20, UiKit.GREEN, go_to.bind(Page.SETTINGS))
 	gear.custom_minimum_size = Vector2(66, 64)
 	gear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UiKit.put_picture(gear, "gear", 9)
 	top.add_child(gear)
+
+
+func _money(top: Control, icon: String, leads_to: Page) -> Label:
+	var wallet := UiKit.button("", 28, Palette.PURPLE, go_to.bind(leads_to))
+	wallet.custom_minimum_size = Vector2(128, 64)
+	wallet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(wallet)
+	var row := UiKit.row(4)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 9
+	row.offset_right = -11
+	row.offset_bottom = -6
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wallet.add_child(row)
+	row.add_child(UiKit.picture(icon, 38))
+	var words := UiKit.text("0", 25)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(words)
+	return words
 
 
 func _build_home() -> void:
@@ -483,19 +491,19 @@ func _build_home() -> void:
 	home.add_child(_title)
 	_title.add_child(Logo.new())
 
-	var play := UiKit.button("PLAY", 84, UiKit.GREEN, play_pressed.emit, 9.0)
+	var play := UiKit.button("RACE", 84, UiKit.GREEN, play_pressed.emit, 9.0)
 	play.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	play.offset_left = -190
 	play.offset_right = 190
-	play.offset_top = -NAV_HEIGHT - 236
-	play.offset_bottom = -NAV_HEIGHT - 102
+	play.offset_top = -NAV_HEIGHT - 252
+	play.offset_bottom = -NAV_HEIGHT - 122
 	home.add_child(play)
-	var run := UiKit.button("INFINITE RUN", 36, Palette.ORANGE, run_pressed.emit, 6.0)
+	var run := UiKit.button("ESCAPE", 54, Palette.ORANGE, run_pressed.emit, 6.0)
 	run.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	run.offset_left = -190
 	run.offset_right = 190
-	run.offset_top = -NAV_HEIGHT - 96
-	run.offset_bottom = -NAV_HEIGHT - 16
+	run.offset_top = -NAV_HEIGHT - 116
+	run.offset_bottom = -NAV_HEIGHT - 32
 	home.add_child(run)
 
 	_gift = _side_button(home, "gift", "", Palette.PINK, false, 0, _press_gift)

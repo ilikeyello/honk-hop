@@ -12,6 +12,7 @@ const GARAGE := Vector3(0, 0, -4.0) ## Where your car is parked on the start pag
 var _home := Node3D.new()
 var _ending := Node3D.new()
 var _shop := Node3D.new()
+var _jail := Jail.new()
 var _toolbox: Node3D
 var _box := 0 # Which toolbox is on show.
 var _prize: Node3D
@@ -39,6 +40,8 @@ func _ready() -> void:
 	_build_podium()
 	add_child(_shop)
 	_build_shop()
+	_jail.position = Vector3(0, 0, 700) # Away from the square.
+	add_child(_jail)
 
 
 ## Start page: you, standing next to your car.
@@ -57,7 +60,7 @@ func show_home(look: Dictionary) -> void:
 
 func _show_only(part: Node3D) -> void:
 	visible = true
-	for scene: Node3D in [_home, _shop, _ending]:
+	for scene: Node3D in [_home, _shop, _ending, _jail]:
 		scene.visible = scene == part
 
 
@@ -212,6 +215,16 @@ func film_podium(camera: ChaseCamera, dt: float) -> void:
 	var far_look := Vector3(0.35, 1.35, 0)
 	var far_eye := far_look + Vector3(sin(turn) * 11.0, 4.0, cos(turn) * 11.0)
 	camera.film(global_transform * near_eye.lerp(far_eye, k), global_transform * near_look.lerp(far_look, k), lerpf(38.0, 40.0, k))
+
+
+## The end of an Escape run.
+func show_jail(look: Dictionary, sound: Callable) -> void:
+	_show_only(_jail)
+	_jail.lock_up(look, sound)
+
+
+func film_jail(camera: ChaseCamera) -> void:
+	_jail.film(camera)
 
 
 func party_spot() -> Vector3:

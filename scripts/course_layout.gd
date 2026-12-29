@@ -114,7 +114,7 @@ static func make(length: float, course_seed: int) -> Array[TrackFeature]:
 
 
 ## Makes a course one piece at a time. A race makes them all at once, an
-## infinite run asks for the next one whenever the road ahead gets empty.
+## Escape run asks for the next one whenever the road ahead gets empty.
 class Maker:
 	var at := FIRST_ROW ## Where the next piece starts.
 	var _rng := RandomNumberGenerator.new()

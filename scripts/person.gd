@@ -2,7 +2,7 @@ class_name Person
 extends Node3D
 ## A driver out of the car: standing, celebrating or crying. Faces -Z.
 
-enum Mood { IDLE, CHEER, SAD }
+enum Mood { IDLE, CHEER, SAD, JAIL }
 
 var mood := Mood.IDLE
 var energy := 1.0 ## How wildly they celebrate.
@@ -16,12 +16,17 @@ var _clock := randf() * 10.0
 
 ## See Catalog.look() for what `look` holds.
 func dress(look: Dictionary, new_mood: Mood) -> void:
-	mood = new_mood
 	if look.driver != _look.get("driver") or look.style != _look.get("style"):
 		_look = look
 		_build()
-	_parts.Happy.visible = mood != Mood.SAD
-	_parts.Sad.visible = mood == Mood.SAD
+	change_mood(new_mood)
+
+
+func change_mood(new_mood: Mood) -> void:
+	mood = new_mood
+	var sad := mood == Mood.SAD or mood == Mood.JAIL
+	_parts.Happy.visible = not sad
+	_parts.Sad.visible = sad
 	for tear in _tears:
 		tear.visible = mood == Mood.SAD
 
@@ -68,6 +73,8 @@ func _process(dt: float) -> void:
 			_cheer()
 		Mood.SAD:
 			_cry()
+		Mood.JAIL:
+			_hold_bars()
 
 
 ## Hand on the hip, looking around, a wave now and then.
@@ -93,6 +100,22 @@ func _cheer() -> void:
 	_parts.LegL.rotation = Vector3(0.5 * up, 0.0, -0.3 * up)
 	_parts.LegR.rotation = Vector3(-0.3 * up, 0.0, 0.3 * up)
 	_parts.Head.rotation = Vector3(0.12 * up, 0.0, sin(_clock * 5.0) * 0.12)
+
+
+## 0..1: how hard you're shaking the bars right now.
+func rattle() -> float:
+	return smoothstep(0.55, 0.75, sin(_clock * 1.3))
+
+
+## Hands on the bars, looking left and right for a way out.
+func _hold_bars() -> void:
+	var hard := rattle()
+	var shake := sin(_clock * 55.0) * hard
+	_parts.Torso.rotation = Vector3(-0.08 + 0.05 * shake, 0.0, 0.0)
+	_parts.Torso.position.y = 0.4 + 0.015 * sin(_clock * 2.0)
+	_parts.Head.rotation = Vector3(-0.08 + 0.1 * hard, sin(_clock * 0.9) * 0.5 * (1.0 - hard), 0.05 * shake)
+	_parts.ArmL.rotation = Vector3(1.75 + 0.06 * shake, 0.0, -0.12)
+	_parts.ArmR.rotation = Vector3(1.75 + 0.06 * shake, 0.0, 0.12)
 
 
 ## Head down, arms dangling, sobbing.

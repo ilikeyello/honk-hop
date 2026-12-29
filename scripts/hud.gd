@@ -11,9 +11,12 @@ signal challenges_pressed
 signal leave_pressed ## Leaving in the middle of an online race.
 signal pause_pressed
 
+var continue_card: ContinueCard ## Escape: pay to keep going.
+
 var _root: Control
 var _place: Label
 var _coins: Label
+var _coins_icon: TextureRect
 var _progress: RaceProgress
 var lock_on: LockOn
 var warning: IncomingWarning
@@ -33,6 +36,7 @@ var _card_cup: Glyph
 var _card_place: Label
 var _card_time: Label
 var _card_coins: Label
+var _card_money: TextureRect
 var _card_level: LevelBar
 var _bar: Control
 var _over := false
@@ -41,7 +45,7 @@ var _item_icon: TextureRect
 var _shown_item := -1
 var _stats: Label
 var _last_place := 0
-var _run_best := -1 # Infinite run: metres to beat. -1 = a normal race.
+var _run_best := -1 # Escape: metres to beat. -1 = a normal race.
 var _best: Label
 var _best_row: Control
 var _card_best: Label
@@ -95,14 +99,20 @@ func _ready() -> void:
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_hint)
 	_build_card()
+	continue_card = ContinueCard.new()
+	continue_card.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(continue_card)
 	_fit_safe_area()
 	get_viewport().size_changed.connect(_fit_safe_area)
 
 
-## `run_best` = metres to beat in an infinite run. Leave it out for a race.
+## `run_best` = metres to beat in an Escape run. Leave it out for a race.
 func reset(just_fun := false, run_best := -1) -> void:
 	_run_best = run_best
 	police.strength = 0.0
+	continue_card.close()
+	_coins_icon.texture = UiKit.icon_of("wrench" if run_best >= 0 else "coin")
+	_card_money.texture = _coins_icon.texture
 	_best_row.visible = run_best > 0
 	_best.text = "%s m" % UiKit.commas(maxi(run_best, 0))
 	_best.add_theme_color_override("font_color", Palette.WHITE)
@@ -187,9 +197,9 @@ func _show_item(item: int) -> void:
 			_item_icon.texture = UiKit.icon_of(Items.MODELS[item])
 			_bounce(_item_box, 1.5)
 	_item_box.visible = item >= 0 and not _over
-	# Two quick beats, over and over: "tap me twice".
+	# Two quick beats, over and over: "tap me twice". In Escape only when the police is there.
 	var beat := fmod(Time.get_ticks_msec() * 0.001, 1.3)
-	var press := maxf(_beat(beat), _beat(beat - 0.2))
+	var press := maxf(_beat(beat), _beat(beat - 0.2)) if _run_best < 0 or police.strength > 0.2 else 0.0
 	_item_icon.pivot_offset = _item_icon.size * 0.5
 	_item_icon.scale = Vector2.ONE * (1.0 - 0.2 * press)
 
@@ -208,6 +218,13 @@ func end_race() -> void:
 	_item_box.visible = false
 	_progress.visible = false
 	_bar.visible = false
+
+
+## Escape: you bought another chance.
+func keep_going() -> void:
+	_over = false
+	_bar.visible = true
+	police.strength = 0.0
 
 
 ## The end screen. A private game (`just_fun`) gives no coins and no XP.
@@ -239,7 +256,7 @@ func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun :
 	_bounce(_card_top, 0.4)
 
 
-## The end of an infinite run.
+## The end of an Escape run.
 func show_run(metres: int, best: int, coins: int, old_xp: int) -> void:
 	show_finish(1, 0.0, coins, old_xp)
 	var record := metres > best
@@ -251,7 +268,7 @@ func show_run(metres: int, best: int, coins: int, old_xp: int) -> void:
 	_card_best.visible = true
 	_card_best.text = "NEW BEST!" if record else "Best: %s m" % UiKit.commas(best)
 	_card_best.add_theme_color_override("font_color", Palette.YELLOW if record else Palette.WHITE)
-	_card_again.text = "RUN\nAGAIN"
+	_card_again.text = "ESCAPE\nAGAIN"
 
 
 ## Online the race can't stop for you. So this only asks if you want to leave.
@@ -305,10 +322,11 @@ func _build_top_bar() -> void:
 	bar.add_child(gap2)
 	var wallet := UiTheme.coin_counter()
 	_coins = wallet.get_meta("label")
+	_coins_icon = wallet.get_meta("icon")
 	bar.add_child(wallet)
 
 
-## Infinite run: the best distance so far, under your own.
+## Escape: the best distance so far, under your own.
 func _build_best() -> void:
 	var row := UiKit.row(4)
 	row.position = Vector2(26, 98)
@@ -407,7 +425,8 @@ func _build_card() -> void:
 	facts.add_child(_card_best)
 	var coins := UiKit.row(10)
 	facts.add_child(coins)
-	coins.add_child(UiKit.picture("coin", 50))
+	_card_money = UiKit.picture("coin", 50)
+	coins.add_child(_card_money)
 	_card_coins = UiKit.text("", 36, Palette.YELLOW)
 	coins.add_child(_card_coins)
 	_card_level = LevelBar.new()

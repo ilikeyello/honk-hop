@@ -582,12 +582,34 @@ def coin():
             .box((0, 0, 0), (.09, .11, .24), "Gold", 0)]
 
 
+def wrench():
+    """Money in Escape. As long as a coin is tall, so it's easy to spot."""
+    p = Part("Wrench").box((0, 0, 0), (.17, .13, .62), "Blue", .03).box((0, 0, 0), (.08, .16, .44), "Glow", 0)
+    for z in (-1, 1):       # A jaw at both ends, open to the outside.
+        p.box((0, 0, z * .33), (.34, .16, .16), "Rim", .04)
+        for x in (-1, 1):
+            p.box((x * .17, 0, z * .45), (.15, .16, .26), "Rim", .03, rot=(("Y", x * z * 14),))
+    return [p]
+
+
 def item_box():
-    p = Part("ItemBox").box((0, 0, 0), (1, 1, 1), "Glow", .12)
+    """Mystery box: a purple crate in a gold frame, with a big ? on every side."""
+    p = Part("ItemBox").box((0, 0, 0), (1.3, 1.3, 1.3), "Purple", .1)
+    e = .62
+    for a in (-1, 1):
+        for b in (-1, 1):
+            p.box((a * e, b * e, 0), (.2, .2, 1.1), "Gold", .04).box((a * e, 0, b * e), (.2, 1.1, .2), "Gold", .04).box((0, a * e, b * e), (1.1, .2, .2), "Gold", .04)
+            for c in (-1, 1):
+                p.box((a * e, b * e, c * e), (.32, .32, .32), "Yellow", .07)
+    hook = [(math.cos(math.radians(d)) * .2, .15 + math.sin(math.radians(d)) * .2, 90 - d) for d in range(170, -61, -38)]
+    def face(m, rot):
+        for x, z, turn in hook:
+            p.box(m @ Vector((x, -.67, z)), (.17, .1, .15), "White", 0, rot=rot + (("Y", turn),))
+        for z, h in ((-.12, .2), (-.37, .16)):
+            p.box(m @ Vector((0, -.67, z)), (.16, .1, h), "White", 0, rot=rot)
     for k in range(4):
-        m = Matrix.Rotation(math.radians(90 * k), 4, "Z")
-        for x, z, w, h in ((0, .24, .34, .12), (.13, .12, .12, .22), (.03, 0, .22, .12), (-.02, -.1, .12, .12), (-.02, -.3, .13, .13)):
-            p.box(m @ Vector((x, -.5, z)), (w, .06, h), "Purple", 0, rot=(("Z", 90 * k),))
+        face(Matrix.Rotation(math.radians(90 * k), 4, "Z"), (("Z", 90 * k),))
+    face(Matrix.Rotation(math.radians(-90), 4, "X"), (("X", -90),))   # The camera looks down on it, so the top gets one too.
     return [p]
 
 
@@ -1077,7 +1099,7 @@ EXTRAS = dict(extra_crown=extra_crown, extra_headphones=extra_headphones, extra_
 DRIVERS = {"driver_" + who: (lambda who=who: seated(who)) for who in PEOPLE}
 STAND = {"stand_" + who: (lambda who=who: standing(who)) for who in PEOPLE}
 STAND["podium"] = podium
-GOODIES = dict(coin=coin, item_box=item_box, turbo=turbo, rocket=rocket, shield=shield, glove=glove, spill=spill, puddle=puddle, horn=horn, spring=spring, magnet=magnet, paint=paint, drone=drone, hook=hook)
+GOODIES = dict(coin=coin, wrench=wrench, item_box=item_box, turbo=turbo, rocket=rocket, shield=shield, glove=glove, spill=spill, puddle=puddle, horn=horn, spring=spring, magnet=magnet, paint=paint, drone=drone, hook=hook)
 ROAD = dict(cones=cones, barricade=barricade, barrel=barrel, boom=boom, boxes=boxes, oil=oil, pipe=pipe, sign=sign, closed=closed, dumpster=dumpster, bollards=bollards, ramp=ramp)
 TRAFFIC = {"car_" + kind: (lambda kind=kind: town_car(kind)) for kind in ("sedan", "taxi", "pickup", "van", "police")}
 TRAFFIC["bus"] = bus

@@ -10,7 +10,7 @@ var _h := 0.0
 var _stretch := 0.0
 var _shake := 0.0
 var _punch := 0.0
-var close := false ## Infinite run: low and right behind you.
+var close := false ## Escape: low and right behind you.
 var outro_side := 1.0 ## Which way round it swings at the end: 1 = right.
 var police := 0.0  ## 0..1: steps back to show the police car behind you.
 
@@ -45,8 +45,8 @@ func follow(track: Track, distance: float, lane: float, height: float, boosting:
 	_punch = move_toward(_punch, 0.0, 22.0 * dt)
 	_shake = move_toward(_shake, 0.0, 1.6 * dt)
 
-	var up := Tuning.num("run_height" if close else "camera_height") + police * 1.5
-	var back := Tuning.num("run_back" if close else "camera_back") + _stretch * 0.9 + police * 4.6
+	var up := Tuning.num("escape_up" if close else "camera_height") + police * 1.5
+	var back := Tuning.num("escape_back" if close else "camera_back") + _stretch * 0.9 + police * 4.6
 	var eye := track.sample(distance - back, _x, up + _h).origin
 	var target := track.sample(distance + LOOK_AHEAD, _x * 0.7, 0.9 + _h).origin
 

@@ -42,9 +42,15 @@ func _line(kind: int) -> PanelContainer:
 		steps.add_child(UiKit.text("%.1fs" % Powers.seconds(kind), 19, Palette.YELLOW))
 	var cost := Powers.price(kind)
 	if cost > 0:
-		var b := UiKit.price_button(cost, SaveData.can_pay(cost), Callable())
-		b.pressed.connect(_press.bind(kind, b))
-		row.add_child(b)
+		var prices := UiKit.column(6) # Coins or wrenches, whatever you have.
+		prices.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(prices)
+		for in_wrenches: bool in [false, true]:
+			var much := cost * (Powers.WRENCHES if in_wrenches else 1)
+			var b := UiKit.price_button(much, SaveData.can_pay(much, in_wrenches), Callable(), "wrench" if in_wrenches else "coin")
+			b.custom_minimum_size.y = 56
+			b.pressed.connect(_press.bind(kind, b, in_wrenches))
+			prices.add_child(b)
 	else:
 		var done := UiKit.text("MAX" if Powers.can_upgrade(kind) else "YOURS", 25, Palette.LIME)
 		done.custom_minimum_size.x = 138
@@ -53,9 +59,9 @@ func _line(kind: int) -> PanelContainer:
 	return card
 
 
-func _press(kind: int, b: Button) -> void:
+func _press(kind: int, b: Button, in_wrenches: bool) -> void:
 	var fresh := not Powers.has(kind)
-	if Powers.buy(kind):
+	if Powers.buy(kind, in_wrenches):
 		sound.emit(&"perfect" if fresh else &"pickup", 1.0)
 		bought.emit()
 	else:

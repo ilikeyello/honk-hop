@@ -1,16 +1,18 @@
 class_name Coins
 extends Node3D
-## Coins for THIS player only. They are not part of RaceSim, so in an online
+## Coins (or wrenches, in Escape) for THIS player only. They are not part of RaceSim, so in an online
 ## race everyone sees and collects their own, and nobody can steal yours.
 
 signal collected(at: Vector3, worth: int)
 
 const REACH := 1.0
 const SHOW_AHEAD := 110.0
+const SIZE := 1.4
 
 var picked := 0
 
 var _streak := 0
+var _tilt := Basis.IDENTITY
 
 var _track: Track
 var _coins: Array[Vector3] = [] # x = distance, y = lane, z = height. Sorted by distance.
@@ -31,7 +33,9 @@ func _ready() -> void:
 
 
 ## Lays coins where a good driver would go: over jumps, under gates, off ramps.
-func place(track: Track, features: Array[TrackFeature]) -> void:
+func place(track: Track, features: Array[TrackFeature], wrenches := false) -> void:
+	_mm.mesh = Models.mesh("wrench" if wrenches else "coin")
+	_tilt = (Basis(Vector3.BACK, 0.5) if wrenches else Basis.IDENTITY).scaled(Vector3.ONE * (SIZE * 1.2 if wrenches else SIZE))
 	_track = track
 	_shown_from = 0
 	picked = 0
@@ -104,7 +108,7 @@ func _place_route(ramp: TrackFeature, row: Array) -> void:
 
 func update(me: RacerState, clock: float, dt: float) -> void:
 	var shown := 0
-	var spin := Basis(Vector3.UP, clock * 4.0)
+	var spin := Basis(Vector3.UP, clock * 4.0) * _tilt
 	# High up on springs or a rocket, the coins in your lane jump up to you.
 	var lifts := me.finish_time < 0.0 and (me.high_jump or me.spring_time > 0.0 or me.rocket_time > 0.0) and me.height > 0.4
 	var pulls := me.magnet_time > 0.0 and me.finish_time < 0.0

@@ -82,6 +82,7 @@ static func coin_counter() -> PanelContainer:
 	label.text = "0"
 	row.add_child(label)
 	panel.set_meta("label", label)
+	panel.set_meta("icon", icon)
 	return panel
 
 

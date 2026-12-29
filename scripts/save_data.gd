@@ -5,6 +5,7 @@ const FILE := "user://save.cfg"
 const PLACE_COINS: Array[int] = [50, 35, 25, 15, 10, 5] ## Prize for 1st, 2nd...
 
 static var coins := 0
+static var wrenches := 0 ## The money of Escape.
 static var xp := 0
 static var boxes := 0 ## Free Basic toolboxes, one for every level.
 static var owned: Array = Catalog.START.values()
@@ -12,7 +13,7 @@ static var using := Catalog.START.duplicate()
 static var styles := {} ## Driver id -> the style they're wearing.
 static var powers := {} ## Power-up -> how many upgrades it has. See Powers.
 static var wins := 0
-static var best_run := 0 ## Furthest infinite run, in metres.
+static var best_run := 0 ## Furthest Escape run, in metres.
 static var gift_at := 0.0 ## When the next free gift is ready (seconds since 1970).
 static var bought: Array = [] ## Things paid for with real money. See CoinStore.
 static var nickname := "" ## What friends see in a party.
@@ -28,6 +29,7 @@ static func load_saved() -> void:
 	if file.load(FILE) != OK:
 		return
 	coins = file.get_value("save", "coins", 0)
+	wrenches = file.get_value("save", "wrenches", 0)
 	xp = file.get_value("save", "xp", 0)
 	boxes = file.get_value("save", "boxes", 0)
 	styles = file.get_value("save", "styles", {})
@@ -51,8 +53,8 @@ static func load_saved() -> void:
 
 static func save() -> void:
 	var file := ConfigFile.new()
-	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles", "powers", "wins", "gift_at", "bought", "settings", "goals", "nickname", "best_run"]:
-		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles, "powers": powers, "wins": wins, "gift_at": gift_at, "bought": bought, "settings": settings, "goals": goals, "nickname": nickname, "best_run": best_run }[key])
+	for key: String in ["coins", "xp", "boxes", "owned", "using", "styles", "powers", "wins", "gift_at", "bought", "settings", "goals", "nickname", "best_run", "wrenches"]:
+		file.set_value("save", key, { "coins": coins, "xp": xp, "boxes": boxes, "owned": owned, "using": using, "styles": styles, "powers": powers, "wins": wins, "gift_at": gift_at, "bought": bought, "settings": settings, "goals": goals, "nickname": nickname, "best_run": best_run, "wrenches": wrenches }[key])
 	file.save(FILE)
 
 
@@ -86,14 +88,18 @@ static func nick() -> String:
 
 # --- Coins ------------------------------------------------------------------------
 
-static func can_pay(price: int) -> bool:
-	return coins >= price or Tuning.on("free_coins")
+static func can_pay(price: int, in_wrenches := false) -> bool:
+	return (wrenches if in_wrenches else coins) >= price or Tuning.on("free_coins")
 
 
-static func pay(price: int) -> bool:
-	if not can_pay(price):
+static func pay(price: int, in_wrenches := false) -> bool:
+	if not can_pay(price, in_wrenches):
 		return false
-	if not Tuning.on("free_coins"):
+	if Tuning.on("free_coins"):
+		return true
+	if in_wrenches:
+		wrenches -= price
+	else:
 		coins -= price
 	return true
 
@@ -225,7 +231,7 @@ static func add_race_xp(beaten: int, clean_rows: int) -> void:
 	add_xp(roundi((40.0 + 15.0 * beaten + 0.5 * clean_rows) * (1.0 + bonus)))
 
 
-## XP after an infinite run: only for rows you got past, so crashing on purpose pays nothing.
+## XP after an Escape run: only for rows you got past, so crashing on purpose pays nothing.
 static func add_run_xp(clean_rows: int) -> void:
 	var bonus: float = Catalog.find(styles.get(using.driver, "")).get("xp", 0.0)
 	add_xp(roundi(0.5 * clean_rows * (1.0 + bonus)))

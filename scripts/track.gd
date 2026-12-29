@@ -1,7 +1,7 @@
 class_name Track
 extends Path3D
 ## Builds the street race, start to finish: road, sidewalks, city and obstacles.
-## An infinite run uses one lap of road that joins up with itself. Once a lap
+## An Escape run uses one lap of road that joins up with itself. Once a lap
 ## everything quietly jumps back (keep_up), so it never ends and never loads.
 
 const LANE_WIDTH := TrackFeature.LANE_WIDTH
@@ -37,6 +37,7 @@ var _kept := {} # Roads we already built: [is it endless?] -> everything about i
 var _gate: Node3D # Start line of the endless road: only for the first lap.
 var _world: Node3D # Everything that belongs to the current road.
 var _features := {} # id -> TrackFeature
+var _glow: QuadMesh
 var _hidden := {} # Ids of things that would be in front of the camera.
 var _ghost: ShaderMaterial
 var _basic_meshes := {}
@@ -191,12 +192,27 @@ func animate(time: float) -> void:
 				f.moving_part.position.y = -1.86 + 1.86 * f.awake + 0.04 * sin(time * 12.0)
 			_K.ITEM:
 				f.node.visible = not f.is_gone(time)
-				f.node.transform = sample(f.distance, f.lane * LANE_WIDTH, f.base + 1.05 + sin(time * 3.0 + f.lane) * 0.15)
-				f.node.rotate_object_local(Vector3.UP, time * 2.0 + f.lane)
+				f.node.transform = sample(f.distance, f.lane * LANE_WIDTH, f.base + 1.3 + sin(time * 3.0 + f.lane) * 0.16)
+				f.node.rotate_object_local(Vector3.UP, time * 1.6 + f.lane)
+				f.node.rotate_object_local(Vector3.BACK, sin(time * 2.2 + f.lane) * 0.12)
 			_K.BOXES:
 				f.node.visible = not f.is_gone(time)
 	var glow := 0.85 + 0.35 * sin(time * 9.0)
 	Palette.pad().albedo_color = Color(glow, glow, glow)
+
+
+## The light around a mystery box. See aura.gdshader.
+func _aura() -> MeshInstance3D:
+	if _glow == null:
+		_glow = QuadMesh.new()
+		_glow.size = Vector2.ONE * 4.0
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://art/aura.gdshader")
+		_glow.material = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = _glow
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## Bright lights, so you can tell from far away which way it drives:
@@ -467,6 +483,8 @@ func add_feature(f: TrackFeature) -> void:
 				f.moving_part = model.get_node(part)
 		if f.drive != 0:
 			model.add_child(_traffic_lights(f))
+		if f.kind == _K.ITEM:
+			model.add_child(_aura())
 	root.transform = sample(f.distance, f.lane * LANE_WIDTH, f.base)
 	add_child(root)
 	f.node = root

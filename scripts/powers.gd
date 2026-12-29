@@ -1,6 +1,7 @@
 class_name Powers
 ## Which power-ups you own and how far you've upgraded them.
 ## You start with three. The rest cost coins, and so does making them last longer.
+## Wrenches from Escape work too, but you need a lot more of them.
 
 const START: Array[int] = [Items.Kind.TURBO, Items.Kind.SHIELD, Items.Kind.MAGNET]
 ## What unlocking costs. The shop shows them in this order.
@@ -9,6 +10,7 @@ const PRICES := {
 	Items.Kind.HOOK: 6000, Items.Kind.HORN: 9000, Items.Kind.DRONE: 13000, Items.Kind.ROCKET: 20000,
 }
 const UPGRADES: Array[int] = [500, 1500, 5000, 15000, 40000]
+const WRENCHES := 3 ## Everything costs this many times more in wrenches.
 const LONGER := 0.1 ## Every upgrade: 10% more time.
 
 const INFO := {
@@ -51,8 +53,8 @@ static func price(kind: int) -> int:
 
 
 ## Unlocks it, or makes it last longer. False if you can't pay.
-static func buy(kind: int) -> bool:
-	if price(kind) == 0 or not SaveData.pay(price(kind)):
+static func buy(kind: int, in_wrenches := false) -> bool:
+	if price(kind) == 0 or not SaveData.pay(price(kind) * (WRENCHES if in_wrenches else 1), in_wrenches):
 		return false
 	SaveData.powers[Items.MODELS[kind]] = level(kind) + 1 if has(kind) else 0
 	SaveData.save()
@@ -67,6 +69,11 @@ static func seconds(kind: int) -> float:
 ## Everything you own, for the boxes on the road.
 static func owned() -> Array:
 	return all().filter(has)
+
+
+## The same for Escape. Oil is always in there: you need something for the police.
+static func for_escape() -> Array:
+	return owned() if has(Items.Kind.SPILL) else owned() + [Items.Kind.SPILL]
 
 
 ## Do you own anything that goes after other racers?

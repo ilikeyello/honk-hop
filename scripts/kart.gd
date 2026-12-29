@@ -3,6 +3,9 @@ extends Node3D
 ## Draws one RacerState as a wobbly toy car with a driver in it.
 ## The car and the driver are separate models. It never changes the race.
 
+const DUCK_HEIGHT := 0.9 ## Ducking cars get this low and this narrow, so they fit under a pipe.
+const DUCK_WIDTH := 2.05
+
 var lane_visual := 0.0 ## Smooth sideways position, in lanes.
 
 var _rig: Node3D        # Everything that leans, squashes and spins.
@@ -31,6 +34,9 @@ var _lane_target := 0
 var _lean := 0.0
 var _squash := 1.0
 var _squash_speed := 0.0
+var _tall := 2.0        # Metres, driver included.
+var _wide := 2.0
+var _low := 0.0         # 1 = ducking: flat, but no wider than normal.
 var _last_lane := 0.0
 var _roll := 0.0
 var _wobble := 0.0      # 1 right after somebody landed on this one, then fades.
@@ -70,10 +76,25 @@ func dress(look: Dictionary) -> void:
 	_driver.position = _car.get_node("Seat").position
 	_car.add_child(_driver)
 	_head = _driver.get_node("Head")
+	_tall = 1.0
+	_wide = 1.0
+	for mi: MeshInstance3D in _car.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh:
+			var box := _to_car(mi) * mi.mesh.get_aabb()
+			_tall = maxf(_tall, box.end.y)
+			_wide = maxf(_wide, box.end.x * 2.0)
 	_wheels.clear()
 	_faded = 0.01 # Makes the next fade() start clean with the new meshes.
 	for part: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
 		_wheels.append(_car.get_node(part))
+
+
+func _to_car(part: Node3D) -> Transform3D:
+	var out := Transform3D.IDENTITY
+	while part != _car:
+		out = part.transform * out
+		part = part.get_parent()
+	return out
 
 
 ## A friend's name over their car. "" = no name.
@@ -192,7 +213,7 @@ func _animate_squash(s: RacerState, dt: float) -> void:
 	if s.state == RacerState.State.FLAT and _crash_progress(s) < 0.62:
 		rest = 0.24 # Pancake! It springs back near the end.
 	elif s.state == RacerState.State.DUCK:
-		rest = 0.45
+		rest = minf(0.42, DUCK_HEIGHT / _tall)
 	elif s.state == RacerState.State.SLAM:
 		rest = 1.3
 	# Small sub-steps keep the spring calm at any frame rate.
@@ -202,7 +223,8 @@ func _animate_squash(s: RacerState, dt: float) -> void:
 		_squash_speed += ((rest - _squash) * 420.0 - _squash_speed * 17.0) * h
 		_squash = clampf(_squash + _squash_speed * h, 0.18, 1.7)
 		left -= h
-	var wide := 1.0 / sqrt(_squash)
+	_low = lerpf(_low, 1.0 if s.state == RacerState.State.DUCK else 0.0, 1.0 - exp(-(30.0 if s.state == RacerState.State.DUCK else 9.0) * dt))
+	var wide := lerpf(1.0 / sqrt(_squash), minf(1.0, DUCK_WIDTH / _wide), _low)
 	# In a crash the nose crumples first, like an accordion.
 	var crumple := 1.0
 	if s.state == RacerState.State.FLAT:
@@ -275,7 +297,7 @@ func _animate_bits(s: RacerState, dt: float) -> void:
 	_springs.visible = s.effects & RacerState.Effect.SPRINGS
 	_springs.scale.y = 1.0 if s.grounded else 1.0 + clampf(s.vertical_speed * 0.05, 0.0, 0.7)
 	_magnet.visible = s.effects & RacerState.Effect.MAGNET
-	_magnet.position.y = 2.75 + sin(_clock * 5.0) * 0.1
+	_magnet.position.y = 1.75 + sin(_clock * 5.0) * 0.08
 	_magnet.rotation.y = sin(_clock * 3.0) * 0.5
 	_paint.visible = s.effects & RacerState.Effect.PAINT
 	_bubble.scale = Vector3.ONE * (1.0 + 0.04 * sin(_clock * 8.0))
@@ -334,7 +356,9 @@ func _build_effects() -> void:
 		coil.scale = Vector3(0.62, 0.42, 0.62)
 		_springs.add_child(coil)
 
-	_magnet = Models.make("magnet")
+	_magnet = Models.make("magnet") # Behind the driver, so it never hides the road.
+	_magnet.position.z = 1.35
+	_magnet.scale = Vector3.ONE * 0.75
 	_rig.add_child(_magnet)
 
 	_paint = Node3D.new()

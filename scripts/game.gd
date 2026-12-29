@@ -28,7 +28,7 @@ var _locked := -1
 var _beep_in := 0.0
 var _clock := 0.0
 var _coins: Coins
-var _cops: CopCar # Infinite run: right behind you.
+var _cops: CopCar # Escape: right behind you.
 var _colors: Array[Color] = []
 var _looks: Array[Dictionary] = []
 var _stage: Stage
@@ -36,10 +36,14 @@ var _iris: Iris
 var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
-var _endless := false # Infinite run: alone, until you crash.
-var _maker: CourseLayout.Maker # Makes the road ahead in an infinite run.
+var _endless := false # Escape: alone, until you crash.
+var _maker: CourseLayout.Maker # Makes the road ahead in an Escape run.
 var _record := false # Already further than ever before.
-var _run_shown := false # The end card is up.
+var _run_shown := false # The pop-up or the end card is up.
+var _in_jail := false
+var _revived := 0 # Times you kept going in this run.
+var _ad_used := false # One ad per run.
+var _blink := 0.0 # Seconds that nothing can hurt you, after keeping going.
 var _online: OnlineRace # Racing with real players.
 var _next_online: OnlineRace
 var _held := -1.0 # Seconds we've been waiting for everybody. -1 = not waiting.
@@ -68,6 +72,7 @@ func _ready() -> void:
 	add_child(_coins)
 	_coins.collected.connect(_on_coin)
 	_cops = CopCar.new(_sfx)
+	_cops.struck.connect(_on_cops_struck)
 	add_child(_cops)
 	var input := PlayerInput.new()
 	add_child(input)
@@ -89,6 +94,15 @@ func _ready() -> void:
 	_hud.leave_pressed.connect(func() -> void:
 		_menu.friends.leave()
 		_iris.wipe(open_menu))
+	_hud.continue_card.paid.connect(func() -> void:
+		SaveData.pay(_continue_price(), true)
+		SaveData.save()
+		_sfx.play(&"pickup")
+		_keep_escaping())
+	_hud.continue_card.ad_wanted.connect(func() -> void:
+		_ad_used = true
+		Ads.watch(self, _keep_escaping))
+	_hud.continue_card.gave_up.connect(func() -> void: _iris.wipe_soon(_go_to_jail))
 	_menu = Menu.new()
 	add_child(_menu)
 	_menu.play_pressed.connect(func() -> void: _iris.wipe(func() -> void:
@@ -169,6 +183,7 @@ func open_menu(page := Menu.Page.HOME) -> void:
 	_menu.party.back()
 	in_menu = true
 	on_podium = false
+	_in_jail = false
 	_endless = false
 	_track.build(Tuning.num("race_length")) # Ready before you press Play.
 	_menu.visible = true
@@ -240,6 +255,7 @@ func start_race() -> void:
 		_endless = false
 	in_menu = false
 	on_podium = false
+	_in_jail = false
 	_menu.visible = false
 	_hud.visible = true
 	_stage.visible = false
@@ -309,6 +325,9 @@ func _new_race() -> void:
 	var course: Array[TrackFeature] = []
 	_record = false
 	_run_shown = false
+	_revived = 0
+	_ad_used = false
+	_blink = 0.0
 	_camera.close = _endless
 	_camera.police = 0.0
 	_camera.outro_side = 1.0
@@ -323,7 +342,7 @@ func _new_race() -> void:
 		_track.build(Tuning.num("race_length"))
 		course = CourseLayout.make(_track.length, s)
 	_track.show_course(course)
-	_coins.place(_track, [] as Array[TrackFeature] if is_private() else course)
+	_coins.place(_track, [] as Array[TrackFeature] if is_private() else course, _endless)
 	var count := 1 if _endless else _online.looks.size() if _online else clampi(int(Tuning.num("racers")), 1, MAX_RACERS)
 	sim.setup(NAMES.slice(0, count), course, _track.length, s, _online.spots if _online else [])
 	if _endless:
@@ -367,7 +386,7 @@ func _new_race() -> void:
 			_karts[i].reset(sim.racers[i])
 			sim.racers[i].perks = Perks.of(_looks[i])
 			# Rivals use the same power-ups as you, so it stays fair.
-			sim.racers[i].perks.pool = [] if is_private() else Powers.owned()
+			sim.racers[i].perks.pool = [] if is_private() else Powers.for_escape() if _endless else Powers.owned()
 			if i == 0:
 				sim.racers[i].perks.longer = Powers.bonuses()
 	_count_shown = 4
@@ -378,7 +397,7 @@ func _new_race() -> void:
 	_hud.reset(is_private(), SaveData.best_run if _endless else -1)
 
 
-# --- Infinite run -----------------------------------------------------------------
+# --- Escape ------------------------------------------------------------------------
 
 const RUN_AHEAD := 340.0 ## Metres of road that always have obstacles. The fog hides the rest.
 const CARD_AFTER := 1.1  ## Seconds between the crash and the end card.
@@ -420,6 +439,52 @@ func _keep_road_coming() -> void:
 		_fx.confetti(_karts[0].global_position + Vector3.UP * 2.0)
 
 
+## Every time costs twice as much.
+func _continue_price() -> int:
+	return int(Tuning.num("run_price")) << mini(_revived, 10)
+
+
+## It's over... or do you want to keep going?
+func _offer_more() -> void:
+	_run_shown = true
+	SaveData.save()
+	if _ad_used and not SaveData.can_pay(_continue_price(), true):
+		_iris.wipe_soon(_go_to_jail)
+	else:
+		_hud.continue_card.open(_continue_price(), not _ad_used)
+		_sfx.play(&"warn", 0.8, 0.8)
+
+
+func _keep_escaping() -> void:
+	_iris.wipe_soon(func() -> void:
+		if in_menu or on_podium or not _endless:
+			return
+		_revived += 1
+		_run_shown = false
+		_since_finish = 0.0
+		_blink = RaceSim.REVIVE_SAFE
+		for id in sim.revive():
+			_track.remove_feature(id)
+		_karts[0].reset(sim.racers[0])
+		_trail.clear()
+		_cops.shake_off()
+		_camera.police = 0.0
+		_hud.keep_going()
+		_sfx.play(&"honk"))
+
+
+## The police got you: off to jail. The end card hangs over it.
+func _go_to_jail() -> void:
+	if in_menu or not _endless:
+		return
+	on_podium = true
+	_in_jail = true
+	_show_road(false)
+	_hud.police.strength = 0.0
+	_stage.show_jail(SaveData.my_look(), func(what: StringName, pitch: float) -> void: _sfx.play(what, 1.0, pitch))
+	_end_run()
+
+
 func _end_run() -> void:
 	_run_shown = true
 	var metres := maxi(0, int(sim.racers[0].track_distance))
@@ -443,8 +508,11 @@ func _skip_to_end() -> void:
 			r.prev_distance += jump
 
 
-## Debug: a random attack from a random rival.
+## Debug: a random attack from a random rival. In Escape: the police.
 func _attack_me() -> void:
+	if _endless:
+		sim.chase = Tuning.num("run_chase")
+		return
 	if sim.running and sim.racers.size() > 1 and sim.racers[0].finish_time < 0.0:
 		sim.attack(randi_range(1, sim.racers.size() - 1), 0, [Items.Kind.GLOVE, Items.Kind.PAINT, Items.Kind.DRONE, Items.Kind.HOOK, Items.Kind.HORN].pick_random())
 
@@ -505,6 +573,9 @@ func _process(dt: float) -> void:
 		else:
 			_stage.film_home(_camera, _menu.page == Menu.Page.GARAGE, _clock, dt)
 		return
+	if _in_jail:
+		_stage.film_jail(_camera)
+		return
 	if on_podium:
 		_stage.film_podium(_camera, dt)
 		_party_in -= dt
@@ -522,9 +593,12 @@ func _process(dt: float) -> void:
 				and absf(_karts[i].lane_visual - _karts[0].lane_visual) < 0.8, dt)
 		if r.grounded and r.effects & RacerState.Effect.BOOST:
 			_trail.burn(i, r.track_distance, _karts[i].global_transform)
+	if _blink > 0.0: # Just bought another chance: you flicker while nothing can hurt you.
+		_blink -= dt
+		_karts[0].visible = _blink <= 0.0 or fmod(_blink, 0.24) < 0.15
 	_track.animate(sim.time)
 	if _camera.close and sim.racers[0].finish_time < 0.0:
-		_track.clear_view(sim.racers[0].track_distance, _camera.sideways(), Tuning.num("run_back") + _camera.police * 4.6)
+		_track.clear_view(sim.racers[0].track_distance, _camera.sideways(), Tuning.num("escape_back") + _camera.police * 4.6)
 
 	if _endless:
 		var me_at := lerpf(sim.racers[0].prev_distance, sim.racers[0].track_distance, t)
@@ -541,7 +615,7 @@ func _process(dt: float) -> void:
 		if _endless:
 			_track.clear_shot(_camera.global_position, _karts[0].global_position + Vector3.UP)
 			if _since_finish > CARD_AFTER and not _run_shown:
-				_end_run()
+				_offer_more()
 		elif _since_finish > PODIUM_AFTER:
 			_iris.wipe(show_podium)
 	var intro := 1.0 if sim.running else 1.0 - clampf((sim.countdown - 0.3) / (RaceSim.COUNT_STEP * 3.0), 0.0, 1.0)
@@ -671,8 +745,12 @@ func _listen_to_traffic(me: RacerState) -> void:
 
 
 func _on_coin(at: Vector3, worth: int) -> void:
-	_earned += SaveData.earn(worth)
-	_count("coins", worth)
+	if _endless:
+		SaveData.wrenches += worth
+		_earned += worth
+	else:
+		_earned += SaveData.earn(worth)
+		_count("coins", worth)
 	if worth > 1:
 		_fx.stars(at)
 	_sfx.play(&"coin", 0.7, 1.0 + minf(_coins.picked % 8, 7) * 0.05)
@@ -867,12 +945,15 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 		&"item":
 			if mine:
 				_sfx.play(&"pickup")
+				_fx.stars(at + Vector3.UP)
+		&"cops_hit": # Escape: your power-up is on its way to the police.
+			_cops.hit(other)
 		&"use":
 			_show_item_use(id, other, loud, mine)
 		&"punched":
 			_squash_fx(id)
 			_celebrate(other, id)
-		&"scrape": # Infinite run: slid into the side of something.
+		&"scrape": # Escape: slid into the side of something.
 			kart.kick(-6.0)
 			_track.knock(other, -1.0 if kart.lane_visual > 0.1 else 1.0)
 			_fx.stars(at)
@@ -881,7 +962,7 @@ func _on_happened(event: StringName, id: int, other: int) -> void:
 			_sfx.play(&"screech", loud)
 			_camera.shake(0.5)
 			_buzz(50)
-		&"over": # The end of an infinite run. other = 1: the police got you.
+		&"over": # The end of an Escape run. other = 1: the police got you.
 			# The camera swings round over the emptiest side of the road.
 			var lane := sim.racers[0].lane_index
 			_camera.outro_side = -1.0 if lane == 1 or lane == 0 and _bus_beside(1) else 1.0
@@ -909,6 +990,19 @@ func _mark_result(id: int, hit: bool) -> void:
 	var at := _karts[id].global_position + Vector3.UP * 0.9
 	if not _camera.is_position_behind(at):
 		_hud.lock_on.result(_camera.unproject_position(at), hit)
+
+
+## Escape: it hit the police car. Bye bye!
+func _on_cops_struck(kind: int, at: Vector3) -> void:
+	_fx.stars(at)
+	_fx.smoke(at)
+	if kind == Items.Kind.PAINT:
+		_fx.paint(at)
+	_sfx.play(&"splat" if kind == Items.Kind.SPILL or kind == Items.Kind.PAINT else &"bonk")
+	_sfx.play(&"screech", 0.9)
+	_sfx.play(&"perfect", 0.9, 1.15)
+	_camera.shake(0.3)
+	_karts[0].cheer()
 
 
 func _squash_fx(id: int) -> void:

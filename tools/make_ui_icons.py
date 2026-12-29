@@ -111,6 +111,18 @@ def coins():
 
 def coin(): return a_coin(Icon(), 64, 64, 52)
 
+def wrench():
+    p = Icon()
+    turn = (45, 64, 64)
+    p.rect(52, 34, 24, 60, 6, BLUE, 4.5, turn)
+    for y, k in ((28, -1), (100, 1)):
+        p.path(f"M{64 - 30} {y - k * 10}Q{64 - 32} {y + k * 14} {64 - 18} {y + k * 22}L{64 - 12} {y + k * 6}H{64 + 12}L{64 + 18} {y + k * 22}Q{64 + 32} {y + k * 14} {64 + 30} {y - k * 10}Q64 {y - k * 24} {64 - 30} {y - k * 10}z", GRAY, 4.5, turn)
+    return p.shine("M78 58L58 78", .6, 6).shine("M92 22Q100 24 104 30", .9, 5)
+
+def ad():
+    p = Icon().rect(10, 22, 108, 76, 16, DARK).rect(20, 32, 88, 56, 8, BLUE, 4).poly([(52, 42), (84, 60), (52, 78)], WHITE, 4).rect(40, 104, 48, 12, 6, GRAY)
+    return p.shine("M28 46Q28 40 36 40", .7, 5)
+
 def gift():
     p = Icon().rect(20, 54, 88, 58, 8, PINK).rect(12, 40, 104, 24, 7, PURPLE).rect(54, 40, 20, 72, 2, YELLOW)
     p.path("M62 40Q28 40 30 22Q34 8 50 18Q60 26 64 40z", YELLOW).path("M66 40Q100 40 98 22Q94 8 78 18Q68 26 64 40z", YELLOW).rect(54, 30, 20, 15, 6, ORANGE)
@@ -227,7 +239,7 @@ def hook():
 
 
 if __name__ == "__main__":
-    ALL = dict(home=home, toolbox=toolbox, garage=garage, powerups=powerups, coins=coins, coin=coin, gift=gift, friends=friends, trophy=trophy, gear=gear, bag=bag, chest=chest, noads=noads, double_coins=double_coins, private=private,
+    ALL = dict(home=home, toolbox=toolbox, garage=garage, powerups=powerups, coins=coins, coin=coin, wrench=wrench, ad=ad, gift=gift, friends=friends, trophy=trophy, gear=gear, bag=bag, chest=chest, noads=noads, double_coins=double_coins, private=private,
                toolbox_rare=toolbox_rare, toolbox_epic=toolbox_epic, toolbox_gold=toolbox_gold, challenges=challenges, xp=xp, check=check, info=info, cones=cones,
                turbo=turbo, rocket=rocket, shield=shield, glove=glove, spill=spill, horn=horn, spring=spring, magnet=magnet, paint=paint, drone=drone, hook=hook)
     for name, draw in ALL.items():

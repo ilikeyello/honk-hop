@@ -1,13 +1,17 @@
 class_name CopCar
 extends Node3D
-## The police in an infinite run. Only for show: RaceSim decides when they've got
+## The police in an Escape run. Only for show: RaceSim decides when they've got
 ## you. They're right behind you at the start, drop back when you drive well, and
 ## come back with lights and siren when you bump into something.
+
+signal struck(kind: int, at: Vector3) ## Your power-up hit them.
 
 const FAR := 26.0      ## Metres behind you when all is well (out of view).
 const CLOSE := 5.2     ## Metres behind you when they've nearly got you.
 const PARKED := 3.6    ## Metres behind you when it's over.
 const START_SHOW := 2.6 ## Seconds you see them at the start.
+const THROW_TIME := 0.32 ## Seconds until your power-up reaches them.
+const SPIN_TIME := 1.1
 const LENGTH := 2.4    ## Half a police car.
 
 var near := 1.0        ## 0 = far away, 1 = right behind you. The camera uses it too.
@@ -18,6 +22,10 @@ var _goal := 0
 var _height := 0.0
 var _fall := 0.0
 var _clock := 0.0
+var _shot: Node3D       # What you threw at them.
+var _shot_kind := -1
+var _shot_time := 0.0
+var _spin := 0.0       # 1 = just got hit, then spins out until 0.
 var _hit := {}         # Things they already drove through.
 var _siren := AudioStreamPlayer.new()
 var _sfx: Sfx
@@ -42,10 +50,35 @@ func reset() -> void:
 	_height = 0.0
 	_fall = 0.0
 	_hit.clear()
+	_drop_shot()
+	_spin = 0.0
 	visible = true
 
 
+## Gone, right now.
+func shake_off() -> void:
+	near = 0.0
+	_drop_shot()
+	_spin = 0.0
+
+
+## You used a power-up on them. RaceSim already let you off the hook.
+func hit(kind: int) -> void:
+	_drop_shot()
+	_shot_kind = kind
+	_shot_time = 0.0
+	_shot = Models.make("puddle" if kind == Items.Kind.SPILL else Items.MODELS[kind]) if kind != Items.Kind.HORN else Node3D.new()
+	get_parent().add_child(_shot)
+
+
+func _drop_shot() -> void:
+	if _shot:
+		_shot.queue_free()
+		_shot = null
+
+
 func stop() -> void:
+	_drop_shot()
 	visible = false
 	near = 0.0
 	_siren.stop()
@@ -55,8 +88,9 @@ func stop() -> void:
 func chase(sim: RaceSim, track: Track, at: float, dt: float) -> void:
 	var me := sim.racers[0]
 	var over := me.finish_time >= 0.0
-	var wanted := 1.0 if over or sim.chase > 0.0 or sim.time < START_SHOW else 0.0
+	var wanted := 1.0 if over or _shot or _spin > 0.4 or sim.chase > 0.0 or sim.time < START_SHOW else 0.0
 	near = lerpf(near, wanted, 1.0 - exp(-(4.5 if wanted > near else 1.1) * dt))
+	_spin = maxf(0.0, _spin - dt / SPIN_TIME)
 	visible = near > 0.02
 	if visible:
 		var spot := at - lerpf(FAR, PARKED if over else CLOSE, near)
@@ -64,12 +98,34 @@ func chase(sim: RaceSim, track: Track, at: float, dt: float) -> void:
 		_climb(sim, spot, dt)
 		_model.rotation.z = clampf((_lane - _goal) * 0.12, -0.12, 0.12)
 		_model.rotation.y = clampf((_lane - _goal) * 0.5, -0.4, 0.4)
+		if _spin > 0.0: # Round and round, and a little hop.
+			_model.rotation.y = TAU * 3.0 * _spin * _spin
+			_model.rotation.z = sin(_spin * PI) * 0.25
+		_model.position.y = sin(clampf((1.0 - _spin) * 2.5, 0.0, 1.0) * PI) * 0.9 if _spin > 0.0 else 0.0
 		transform = track.sample(spot, _lane * Track.LANE_WIDTH, _height)
+		if _shot:
+			_throw(track.sample(at, me.lane_index * Track.LANE_WIDTH, me.height), dt)
 		for f in sim.features: # Cones and crates don't stop the police.
 			if f.lane == roundi(_lane) and not f.has_roof() and f.is_hazard() and not _hit.has(f.id) and absf(f.position_now() - spot) < LENGTH and _height < 0.5:
 				_hit[f.id] = true
 				track.knock(f.id, 1.0 if randf() < 0.5 else -1.0)
 	_flash(dt)
+
+
+## From you to them. Oil stays on the road, everything else flies.
+func _throw(from: Transform3D, dt: float) -> void:
+	_shot_time += dt / THROW_TIME
+	var k := minf(_shot_time, 1.0)
+	var oil := _shot_kind == Items.Kind.SPILL
+	var up := 0.04 if oil else 1.1 + sin(k * PI) * 1.4
+	_shot.transform = Transform3D(from.basis, from.origin.lerp(transform.origin, k) + Vector3.UP * up)
+	if not oil:
+		_shot.rotate_object_local(Vector3.RIGHT, _shot_time * 9.0)
+		_shot.scale_object_local(Vector3.ONE * 1.5)
+	if _shot_time >= 1.0:
+		_drop_shot()
+		_spin = 1.0
+		struck.emit(_shot_kind, global_position + Vector3.UP)
 
 
 ## Your lane, but a little later. If a bus is in the way: the lane next to it.

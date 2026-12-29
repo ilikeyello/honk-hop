@@ -1,6 +1,6 @@
 class_name PageRanks
 extends VBoxContainer
-## Leaderboards: wins and Infinite Run, for the world and for friends.
+## Leaderboards: wins and Escape, for the world and for friends.
 ## Only you are on them until online play is ready.
 
 var _friends := false
@@ -14,7 +14,7 @@ func _init() -> void:
 	add_child(UiKit.tabs(["World", "Friends"], func(i: int) -> void:
 		_friends = i == 1
 		refresh(), 28))
-	add_child(UiKit.tabs(["Wins", "Infinite Run"], func(i: int) -> void:
+	add_child(UiKit.tabs(["Wins", "Escape"], func(i: int) -> void:
 		_run = i == 1
 		refresh(), 22))
 	_box = UiKit.scroll_into(self)

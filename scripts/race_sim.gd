@@ -75,10 +75,12 @@ var racers: Array[RacerState] = []
 var features: Array[TrackFeature] = []
 var length := 1.0        ## Start line to finish line, in metres.
 
-# Infinite run: racer 0 is alone, with the police behind.
+# Escape: racer 0 is alone, with the police behind.
 var one_life := false    ## Head-on crash = out. Bump into something sideways and you only spin...
 var chase := 0.0         ## ...but then the police is right behind you, for this many seconds.
 var caught := false      ## Bumped again while they were there.
+const REVIVE_SAFE := 2.5  ## After buying another chance: nothing hurts you for this long...
+const REVIVE_ROOM := 70.0 ## ...and this much road is empty.
 const SIDE_HIT := 0.15   ## Hitting something this soon after a lane change is a side bump.
 var countdown := 0.0
 var time := 0.0
@@ -150,7 +152,7 @@ func setup(names: Array[String], track_features: Array[TrackFeature], race_lengt
 	_rank()
 
 
-## More road! An infinite run gets its course bit by bit.
+## More road! An Escape run gets its course bit by bit.
 func add_features(more: Array[TrackFeature]) -> void:
 	features.append_array(more)
 	for f in more:
@@ -169,6 +171,34 @@ func forget_before(distance: float) -> Array[int]:
 	var gone: Array[int] = []
 	for f: TrackFeature in features.duplicate():
 		if f.position_now() + f.half_length < distance:
+			gone.append(f.id)
+			features.erase(f)
+			_movers.erase(f)
+			_near.erase(f)
+	return gone
+
+
+## Escape: one more chance. Back on the road, which is empty for a bit and
+## nothing can hurt you. Returns the ids of everything that had to go.
+func revive() -> Array[int]:
+	var r := racers[0]
+	r.finish_time = -1.0
+	r.height = 0.0
+	r.prev_height = 0.0
+	r.vertical_speed = 0.0
+	r.grounded = true
+	r.on_ramp = false
+	r.stun_total = 1.0
+	r.speed = Tuning.num("kart_speed") * 0.7
+	r.safe_time = REVIVE_SAFE
+	r.swipes.clear()
+	r.set_state(RacerState.State.DRIVE)
+	chase = 0.0
+	caught = false
+	var gone: Array[int] = []
+	for f: TrackFeature in features.duplicate():
+		var gap := gap_to(f, r)
+		if (f.is_hazard() or f.has_roof()) and gap > -25.0 and gap < REVIVE_ROOM + f.half_length:
 			gone.append(f.id)
 			features.erase(f)
 			_movers.erase(f)
@@ -412,6 +442,9 @@ func _run_swipes(r: RacerState) -> void:
 	for swipe: Array in r.swipes.duplicate():
 		if time > swipe[1]:
 			r.swipes.erase(swipe)
+		elif one_life and swipe[0] == Command.USE: # Even while you spin: that's when you need it.
+			_use_on_police(r)
+			r.swipes.erase(swipe)
 		elif not r.is_stunned() and _do_swipe(r, swipe[0]):
 			r.swipes.erase(swipe)
 
@@ -544,7 +577,7 @@ func _drive(r: RacerState, dt: float) -> void:
 
 
 ## Not crashing makes you faster, so slowly that you hardly notice. A crash
-## takes it all away. (An infinite run speeds up in its own way, see game.gd.)
+## takes it all away. (An Escape run speeds up in its own way, see game.gd.)
 func speed_bonus(r: RacerState) -> float:
 	return 1.0 if one_life else 1.0 + Tuning.num("dodge_bonus") * minf(r.rolling / FULL_SPEED_AFTER, 1.0)
 
@@ -754,7 +787,7 @@ func _touch_goodie(r: RacerState, f: TrackFeature) -> void:
 	elif f.kind == TrackFeature.Kind.ITEM and above < 2.0:
 		r.touched[f.id] = time
 		f.gone_until = time + 1.0
-		if r.item < 0:
+		if r.item < 0 or one_life:
 			give_item(r.id)
 
 
@@ -810,7 +843,7 @@ func _hit_vehicle(r: RacerState, f: TrackFeature) -> void:
 	_launch(r, 5.0)
 
 
-## Infinite run: did you slide into it sideways, instead of driving into it?
+## Escape: did you slide into it sideways, instead of driving into it?
 func _from_the_side(r: RacerState) -> bool:
 	return one_life and time - r.last_swap < SIDE_HIT
 
@@ -873,9 +906,16 @@ func give_item(id: int, kind := -1) -> void:
 	if kind < 0:
 		kind = Tuning.pick("only_item")
 	if kind < 0:
-		kind = Items.roll(r.place, racers.size(), ranking()[0].track_distance - r.track_distance, _rng, r.perks.pool)
-	r.item = kind
+		var pool := r.perks.pool
+		if one_life and r.item >= 0: # Your slot is full: something that starts right away.
+			pool = pool.filter(Items.is_timed)
+		kind = Items.roll(r.place, racers.size(), ranking()[0].track_distance - r.track_distance, _rng, pool)
 	happened.emit(&"item", id, kind)
+	if one_life and Items.is_timed(kind):
+		happened.emit(&"use", id, kind)
+		_start_item(r, kind)
+	else:
+		r.item = kind
 
 
 func _use_item(r: RacerState) -> void:
@@ -888,6 +928,27 @@ func _use_item(r: RacerState) -> void:
 		return
 	r.item = -1
 	happened.emit(&"use", r.id, kind)
+	_start_item(r, kind)
+	if not Items.is_timed(kind) and kind != Items.Kind.SPILL:
+		for target in targets:
+			attack(r.id, target, kind)
+
+
+## Escape: whatever is in your slot hits the police car, and it drops back.
+func _use_on_police(r: RacerState) -> void:
+	if r.item < 0:
+		return
+	if chase <= 0.0:
+		happened.emit(&"no_target", r.id, r.item) # Nobody there. Keep it!
+		return
+	var kind := r.item
+	r.item = -1
+	chase = 0.0
+	happened.emit(&"use", r.id, kind)
+	happened.emit(&"cops_hit", r.id, kind)
+
+
+func _start_item(r: RacerState, kind: int) -> void:
 	match kind:
 		Items.Kind.TURBO:
 			r.turbo_time = Items.TURBO_TIME * r.perks.turbo_time * r.perks.longer.get(Items.Kind.TURBO, 1.0)
@@ -906,9 +967,6 @@ func _use_item(r: RacerState) -> void:
 			_lay_trap(trap, r.lane_index, r.track_distance - 3.6, _ground_height(r))
 			tell.emit(&"trap", [trap, r.lane_index, r.track_distance - 3.6, _ground_height(r)])
 			happened.emit(&"trap", r.id, trap)
-		_:
-			for target in targets:
-				attack(r.id, target, kind)
 
 
 ## Who would this power-up go after right now? The crosshair shows these.

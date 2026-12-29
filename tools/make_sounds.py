@@ -140,4 +140,8 @@ ph9 = tone(lambda t, k: 760 + 330 * math.sin(math.tau * 2 * k - math.pi / 2))
 save("siren", 1.1, lambda t, k: (soft_square(ph9(t, k)) + 0.4 * sine(ph9(t, k) * 2)) * min(1, k * 12, (1 - k) * 12), 0.4)
 nb9 = noise_band()
 save("screech", 0.5, lambda t, k: (nb9(2300 + 500 * math.sin(40 * t), 0.08) + 0.3 * soft_square((1500 - 500 * k) * t)) * (1 - k) ** 0.7 * min(1, k * 15), 0.5)
+
+# The jail door: a heavy clank that rings on.
+nb10 = noise_band()
+save("clang", 1.3, lambda t, k: sum(a * sine(f * t) * math.exp(-t * d) for f, a, d in ((196, .9, 7), (523, .8, 4.5), (817, .6, 4), (1391, .45, 5), (2210, .3, 8))) + 1.2 * nb10(900) * math.exp(-t * 45), 0.75)
 print("ok")

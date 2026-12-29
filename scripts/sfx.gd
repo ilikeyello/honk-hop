@@ -26,6 +26,7 @@ const SOUNDS := {
 	&"wind": preload("res://audio/wind.wav"),
 	&"womp": preload("res://audio/womp.wav"),
 	&"smash": preload("res://audio/smash.wav"),
+	&"clang": preload("res://audio/clang.wav"),
 	&"siren": preload("res://audio/siren.wav"),
 	&"screech": preload("res://audio/screech.wav"),
 }
