@@ -141,8 +141,8 @@ func update_race(me: RacerState, spots: Array[float], colors: Array[Color], coin
 
 func _show_metres(metres: int) -> void:
 	_place.text = "%s m" % UiKit.commas(metres)
-	if metres / 500 != _last_place: # Every 500 m.
-		_last_place = metres / 500
+	if floori(metres / 500.0) != _last_place: # Every 500 m.
+		_last_place = floori(metres / 500.0)
 		if metres >= 500:
 			_bounce(_place.get_parent(), 1.35)
 
