@@ -79,8 +79,23 @@ static func _paint_key(colors: Dictionary) -> String:
 	return key
 
 
+## `up` = 0 at the bottom, 1 at the top.
+static func _grade(color: Color, up: float, deep: float) -> Color:
+	if up < 0.5:
+		return color.lerp(Color(color.r * 0.45, color.g * 0.36, color.b * 0.72), deep * (1.0 - up * 2.0))
+	return color.lerp(Color.WHITE, 0.1 * (up - 0.5) * 2.0)
+
+
 static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
 	var out := ArrayMesh.new()
+	var low := INF
+	var high := -INF
+	for part: Array in parts:
+		var box: AABB = (part[1] as Transform3D) * (part[0] as Mesh).get_aabb()
+		low = minf(low, box.position.y)
+		high = maxf(high, box.end.y)
+	# Darker near the ground and lighter at the top gives everything more shape.
+	var deep := 0.34 if high - low > 6.0 else 0.2
 	for glowing: bool in [false, true]:
 		var verts := PackedVector3Array()
 		var normals := PackedVector3Array()
@@ -97,14 +112,16 @@ static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
 					color = (colors.get("Wall", Palette.BLENDER.Wall) as Color).darkened(0.28)
 				elif slot == "WallLight":
 					color = (colors.get("Wall", Palette.BLENDER.Wall) as Color).lightened(0.32)
+				var shine: float = Palette.SHINE.get(slot, 0.0)
 				var arrays := source.surface_get_arrays(s)
 				var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 				var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 				var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 				for i in index:
-					verts.append(where * v[i])
+					var at := where * v[i]
+					verts.append(at)
 					normals.append(where.basis * n[i])
-					paint.append(color)
+					paint.append(color if glowing else Palette.shiny(_grade(color, (at.y - low) / maxf(high - low, 0.1), deep), shine))
 		if verts.is_empty():
 			continue
 		var built := []

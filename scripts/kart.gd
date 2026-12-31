@@ -147,8 +147,7 @@ func draw_state(s: RacerState, track: Track, tick_fraction: float, rival: float,
 	_animate_bits(s, dt)
 
 	_shadow.position.y = 0.05 - h
-	_shadow.scale = Vector3.ONE * clampf(1.0 - h * 0.12, 0.5, 1.0)
-	_shadow.visible = h > 0.25
+	_shadow.scale = Vector3(1.1, 1.0, 1.75) * clampf(1.0 - h * 0.12, 0.5, 1.0) # Always there: it glues the car to the road.
 
 
 ## A rival between you and the camera turns see-through, so you can always see

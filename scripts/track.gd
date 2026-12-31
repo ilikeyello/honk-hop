@@ -11,6 +11,7 @@ const LANE_WIDTH := TrackFeature.LANE_WIDTH
 const ROAD_HALF := LANE_WIDTH * 1.5
 const CURB_WIDTH := 0.4
 const CURB_HEIGHT := 0.22
+const GRASS_WIDTH := 2.3 ## From the road, curb included.
 const SIDEWALK_EDGE := 9.2
 const BUILDING_LINE := 8.8 ## Sideways distance from the middle of the road to the house fronts.
 const RUN_IN := 80.0    ## Road behind the start line.
@@ -29,7 +30,7 @@ const MODEL_NAMES := {
 const TOWN_CARS: Array[String] = ["car_sedan", "car_taxi", "car_pickup", "car_van"]
 const CAR_PAINTS: Array[Color] = [Color("2f73e0"), Color("ffc62e"), Color("ff7d26"), Color("3f9a4e"), Color("8f72be"), Color("f6f3ee")]
 const BUS_PAINTS: Array[Color] = [Color("ff9a2e"), Color("ffc531"), Color("3fa7a0"), Color("e0574f")]
-const WALLS: Array[Color] = [Color("44bcb7"), Color("f49a58"), Color("7d5bb5"), Color("e57673"), Color("68a5e2"), Color("efc566"), Color("73c18b")]
+const WALLS: Array[Color] = [Color("1fc7bf"), Color("ff9440"), Color("9358e8"), Color("ff6b78"), Color("3f9cff"), Color("ffc93d"), Color("ff86c0")]
 const AWNINGS: Array[Color] = [Color("e2504a"), Color("2f8f63"), Color("2f74e8"), Color("8a4fe0")]
 var length := 0.0
 var lap := 0.0 ## Exact metres in a lap of the endless road. 0 = a normal road.
@@ -368,19 +369,47 @@ func _build_road(from: float, to: float) -> void:
 			_strip(m, a, b, x0, x0 + LANE_WIDTH, 0.0, col, up)
 		if i % 4 < 2:
 			for x: float in [-LANE_WIDTH * 0.5, LANE_WIDTH * 0.5]:
-				_strip(m, a, b, x - 0.09, x + 0.09, 0.03, Palette.CREAM, up)
+				_strip(m, a, b, x - 0.1, x + 0.1, 0.03, Palette.WHITE, up)
 		for s: float in [-1.0, 1.0]:
-			_strip(m, a, b, s * (ROAD_HALF - 0.32), s * (ROAD_HALF - 0.18), 0.03, Palette.YELLOW, up)
-			# Curb.
-			var curb := Palette.CURB if i % 2 == 0 else Palette.CURB.darkened(0.05)
+			_strip(m, a, b, s * (ROAD_HALF - 0.36), s * (ROAD_HALF - 0.18), 0.03, Palette.YELLOW, up)
+			# Red and white, like a real race track.
+			var curb := Palette.CURB if i % 2 == 0 else Palette.PINK
 			var inner := s * ROAD_HALF
 			var outer := s * (ROAD_HALF + CURB_WIDTH)
+			var green := s * (ROAD_HALF + GRASS_WIDTH)
 			_strip(m, a, b, inner, outer, CURB_HEIGHT, curb, up)
 			m.quad(a * Vector3(inner, 0, 0), b * Vector3(inner, 0, 0), b * Vector3(inner, CURB_HEIGHT, 0), a * Vector3(inner, CURB_HEIGHT, 0), curb.darkened(0.12), a.basis.x * -s)
-			# Sidewalk slabs.
-			var slab := Palette.SIDEWALK if i % 4 < 2 else Palette.SIDEWALK_ALT
-			_strip(m, a, b, outer, s * SIDEWALK_EDGE, CURB_HEIGHT - 0.02, slab, up)
+			# Grass with trees and lamps, then the sidewalk.
+			_strip(m, a, b, outer, green, CURB_HEIGHT - 0.02, Palette.GRASS if i % 6 < 3 else Palette.GRASS_ALT, up)
+			_strip(m, a, b, green, green + s * 0.14, CURB_HEIGHT, Palette.CURB, up)
+			_strip(m, a, b, green, s * SIDEWALK_EDGE, CURB_HEIGHT - 0.02, Palette.SIDEWALK if i % 4 < 2 else Palette.SIDEWALK_ALT, up)
+	_build_road_marks(m, from, to)
 	_world.add_child(m.node())
+
+
+## Arrows, manholes and skid marks, so the road isn't one big empty floor.
+func _build_road_marks(m: LowPoly, from: float, to: float) -> void:
+	var d := from + 12.0
+	while d < to - 12.0:
+		var h := hash(int(d * 7.0))
+		var x := (h % 3 - 1) * LANE_WIDTH
+		var a := sample(d)
+		match (h >> 4) % 4:
+			0: # An arrow: straight on!
+				for s: float in [-1.0, 1.0]:
+					m.quad(a * Vector3(x, 0.03, -1.7), a * Vector3(x + s * 0.62, 0.03, -0.6), a * Vector3(x + s * 0.2, 0.03, -0.6), a * Vector3(x, 0.03, -0.6), Palette.WHITE, a.basis.y)
+				_strip(m, sample(d - 1.6), sample(d + 0.65), x - 0.16, x + 0.16, 0.03, Palette.WHITE, a.basis.y)
+			1: # A manhole.
+				for r: Array in [[0.55, 0.025, Palette.ROAD_DARK], [0.4, 0.035, Palette.ROAD_ALT]]:
+					for k in 8:
+						var p: Vector2 = Vector2.from_angle(TAU * k / 8.0) * r[0]
+						var q: Vector2 = Vector2.from_angle(TAU * (k + 1) / 8.0) * r[0]
+						m.tri(a * Vector3(x, r[1], 0), a * Vector3(x + p.x, r[1], p.y), a * Vector3(x + q.x, r[1], q.y), r[2], a.basis.y)
+			_: # Somebody braked here.
+				for k in 3:
+					for s: float in [-0.72, 0.6]:
+						_strip(m, sample(d + k * 1.6), sample(d + (k + 1) * 1.6), x + s, x + s + 0.13, 0.02, Palette.ROAD_DARK, a.basis.y)
+		d += 9.0 + (h >> 8) % 9
 
 
 func _build_line(at: float, parent := _world) -> void:
@@ -570,8 +599,8 @@ func _build_props(from: float, to: float) -> void:
 	while d < to + (200.0 if lap == 0.0 else 0.0):
 		var middle := sample(d).origin
 		var at := Vector3(middle.x + _rng.randf_range(-130, 130), _rng.randf_range(58, 84), middle.z - maxf(0.0, d - to))
-		clouds.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.8, 1.8)), at))
-		d += 60.0
+		clouds.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.3, 2.6)), at))
+		d += 45.0
 	_scatter(_cloud_mesh(), clouds, false)
 	for at: float in [0.0, length] if lap == 0.0 else []:
 		_build_gate(at)
@@ -640,6 +669,12 @@ func _build_street_things(from: float, to: float, side: float) -> void:
 			stop.basis = stop.basis.rotated(Vector3.UP, PI * 0.5)
 			stops.append(stop)
 		d += 30.0
+	var flowers: Array[Transform3D] = []
+	for i in int((to - from) / 7.0):
+		var bed := _beside(from + i * 7.0 + _rng.randf() * 5.0, side, ROAD_HALF + _rng.randf_range(0.7, 2.0))
+		bed.basis = bed.basis.rotated(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.9, 1.5))
+		flowers.append(bed)
+	_scatter(_flower_mesh(), flowers, false)
 	_scatter(Models.mesh("street_lamp"), lamps)
 	_scatter(Models.mesh("tree"), trees)
 	_scatter(Models.mesh("hydrant"), hydrants)
@@ -647,6 +682,15 @@ func _build_street_things(from: float, to: float, side: float) -> void:
 	_scatter(Models.mesh("bin"), bins)
 	_scatter(Models.mesh("tyres"), stacks)
 	_scatter(Models.mesh("bus_stop"), stops)
+
+
+## A little bunch of flowers in the grass.
+func _flower_mesh() -> ArrayMesh:
+	var m := LowPoly.new()
+	for f: Array in [[Vector3(0, 0, 0), Palette.WHITE], [Vector3(0.32, 0, 0.14), Palette.PINK], [Vector3(-0.2, 0, 0.3), Palette.YELLOW], [Vector3(0.1, 0, -0.32), Palette.PINK]]:
+		m.box(f[0] + Vector3.UP * 0.1, Vector3(0.05, 0.2, 0.05), Palette.BLENDER["Leaf"])
+		m.box(f[0] + Vector3.UP * 0.24, Vector3(0.2, 0.1, 0.2), f[1], Vector2(0.7, 0.7))
+	return m.build()
 
 
 ## Hazy towers far away, so the city never seems to end.
@@ -711,6 +755,6 @@ func _build_gate(at: float, parent := _world) -> void:
 func _cloud_mesh() -> ArrayMesh:
 	var m := LowPoly.new()
 	m.ball(Vector3(0, 0, 0), Vector3(5, 2.6, 3.4), Palette.WHITE, 8, 5)
-	m.ball(Vector3(4.2, -0.5, 0.4), Vector3(3.4, 1.8, 2.6), Palette.WHITE, 7, 5)
-	m.ball(Vector3(-4.0, -0.4, -0.3), Vector3(3.2, 1.9, 2.4), Palette.WHITE, 7, 5)
-	return m.build()
+	m.ball(Vector3(4.2, -0.5, 0.4), Vector3(3.4, 1.8, 2.6), Color("eaf5ff"), 7, 5)
+	m.ball(Vector3(-4.0, -0.4, -0.3), Vector3(3.2, 1.9, 2.4), Color("dceeff"), 7, 5)
+	return m.build(Palette.bright()) # Clouds are never in the shade.

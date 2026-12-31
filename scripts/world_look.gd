@@ -8,7 +8,8 @@ func _ready() -> void:
 	sky_mat.sky_horizon_color = Palette.SKY_LOW
 	sky_mat.ground_horizon_color = Palette.SKY_LOW
 	sky_mat.ground_bottom_color = Palette.LOT
-	sky_mat.sun_angle_max = 12.0
+	sky_mat.sun_angle_max = 16.0
+	sky_mat.sky_curve = 0.22
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 
@@ -20,8 +21,8 @@ func _ready() -> void:
 	env.ambient_light_energy = 0.85
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Palette.SKY_LOW
-	env.fog_density = 0.75
+	env.fog_light_color = Palette.HAZE
+	env.fog_density = 0.7
 	env.fog_depth_begin = 60.0
 	env.fog_depth_end = 330.0
 	env.fog_sky_affect = 0.0
@@ -32,9 +33,9 @@ func _ready() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -38, 0)
 	sun.light_color = Palette.SUN
-	sun.light_energy = 0.9
+	sun.light_energy = 0.9 # Only for the few things without toon.gdshader.
 	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.75
+	sun.shadow_opacity = 0.9
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 60.0
 	add_child(sun)

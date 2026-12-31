@@ -41,9 +41,8 @@ var _card_money: TextureRect
 var _card_level: LevelBar
 var _bar: Control
 var _over := false
-var _item_box: PanelContainer
-var _item_icon: TextureRect
-var _shown_item := -1
+var _item_box: ItemSlot
+var _saved_box: ItemSlot
 var _stats: Label
 var _last_place := 0
 var _run_best := -1 # Escape: metres to beat. -1 = a normal race.
@@ -152,7 +151,7 @@ func update_race(me: RacerState, spots: Array[float], colors: Array[Color], coin
 	_progress.spots = spots
 	_progress.colors = colors
 	var boosting := me.boost_time > 0.0
-	_show_item(me.item)
+	_show_items(me)
 	if not _over:
 		_timers.show_times(Items.running(me), get_process_delta_time())
 	_lines.strength = move_toward(_lines.strength, 1.0 if boosting or me.rocket_time > 0.0 else 0.0, 0.08)
@@ -185,33 +184,19 @@ func go() -> void:
 
 
 ## Used an attack with nobody to aim at: the box shakes its head.
+## Escape has a second slot, for the police. If they're close, that one goes first.
+func _show_items(me: RacerState) -> void:
+	var cops := police.strength > 0.1
+	_item_box.show_item(-1 if _over else me.item, not (cops and me.saved >= 0))
+	_saved_box.show_item(-1 if _over else me.saved, cops)
+
+
 func refuse_item() -> void:
-	_item_box.pivot_offset = _item_box.size * 0.5
-	var shake := create_tween()
-	for turn: float in [0.2, -0.2, 0.14, -0.14, 0.0]:
-		shake.tween_property(_item_box, "rotation", turn, 0.06)
+	(_saved_box if _saved_box.visible else _item_box).refuse()
 
 
 func show_stats(text: String) -> void:
 	_stats.text = text
-
-
-func _show_item(item: int) -> void:
-	if item != _shown_item:
-		_shown_item = item
-		if item >= 0:
-			_item_icon.texture = UiKit.icon_of(Items.MODELS[item])
-			_bounce(_item_box, 1.5)
-	_item_box.visible = item >= 0 and not _over
-	# Two quick beats, over and over: "tap me twice". In Escape only when the police is there.
-	var beat := fmod(Time.get_ticks_msec() * 0.001, 1.3)
-	var press := maxf(_beat(beat), _beat(beat - 0.2)) if _run_best < 0 or police.strength > 0.2 else 0.0
-	_item_icon.pivot_offset = _item_icon.size * 0.5
-	_item_icon.scale = Vector2.ONE * (1.0 - 0.2 * press)
-
-
-func _beat(t: float) -> float:
-	return sin(t / 0.16 * PI) if t > 0.0 and t < 0.16 else 0.0
 
 
 ## You crossed the line: clear the screen for the show.
@@ -222,6 +207,7 @@ func end_race() -> void:
 	warning.clear()
 	paint.clear()
 	_item_box.visible = false
+	_saved_box.visible = false
 	_progress.visible = false
 	_bar.visible = false
 
@@ -374,23 +360,18 @@ func _sticker(parent: Control, color: Color, font_size: int) -> Label:
 	return label
 
 
-## Shows the power-up you're holding. Double tapping anywhere uses it.
+## Bottom right: what a double tap uses. The police slot sits on top.
 func _build_item_box() -> void:
-	_item_box = PanelContainer.new()
-	_item_box.add_theme_stylebox_override("panel", UiTheme.blob(Palette.CREAM, 30, 8))
-	_item_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_item_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_item_box.offset_left = -164
-	_item_box.offset_top = -174
-	_item_box.offset_right = -24
-	_item_box.offset_bottom = -34
-	_item_box.visible = false
-	_root.add_child(_item_box)
-	_item_icon = TextureRect.new()
-	_item_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_item_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_item_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_item_box.add_child(_item_icon)
+	_item_box = ItemSlot.new()
+	_saved_box = ItemSlot.new(Color("dbe6ff"), Palette.BLUE.darkened(0.25), 24)
+	for slot: Array in [[_item_box, 140.0, 24.0, 34.0], [_saved_box, 104.0, 24.0, 190.0]]:
+		var box: ItemSlot = slot[0]
+		box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		box.offset_right = -slot[2]
+		box.offset_left = -slot[2] - slot[1]
+		box.offset_bottom = -slot[3]
+		box.offset_top = -slot[3] - slot[1]
+		_root.add_child(box)
 
 
 ## After the race: result on top, the podium in the middle, and big buttons below,

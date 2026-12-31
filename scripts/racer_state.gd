@@ -40,6 +40,7 @@ var rolling := 0.0               ## Seconds since the last crash. Slowly makes y
 var next_row := 0                ## Next course row to pass.
 var spoiled_row := -1            ## Row you crashed in: it doesn't count as dodged.
 var ram_time := 0.0              ## While above zero, bumping a rival spins them.
+var saved := -1                  ## Escape: a second slot, for the police.
 var on_ramp := false             ## Standing on a ramp right now (not on a car!).
 var left_ramp := -10.0           ## Race time when you rolled off a ramp.
 var start_pressed := -1.0        ## Countdown seconds left when UP was swiped.

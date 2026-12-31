@@ -2,19 +2,23 @@ class_name Palette
 ## The ONE place colours and materials live. Every mesh in the game is painted
 ## with these colours and drawn with one of these shared materials.
 
-const SKY_TOP := Color("4aa8ee")
-const SKY_LOW := Color("ffe9d6")
+const SKY_TOP := Color("1f7df0")
+const SKY_LOW := Color("c9efff")
+const HAZE := Color("b9dcff") ## Far away things melt into this.
 const SUN := Color("fff1d0")
 
 
-const ROAD := Color("5b5e70")
-const ROAD_ALT := Color("565969")
-const SIDEWALK := Color("cfcbc8")
-const SIDEWALK_ALT := Color("c3bfbd")
-const CURB := Color("e9e6e1")
-const LOT := Color("8f9a8a")
-const LOT_ALT := Color("86927f")
-const SKYLINE := Color("9fb0dc")
+const ROAD := Color("5d6494")
+const ROAD_ALT := Color("575e8c")
+const ROAD_DARK := Color("424770") ## Patches and skid marks.
+const SIDEWALK := Color("ffd096")
+const SIDEWALK_ALT := Color("f7c081")
+const GRASS := Color("7fd64a")
+const GRASS_ALT := Color("70c93f")
+const CURB := Color("fffaf0")
+const LOT := Color("8ccf63")
+const LOT_ALT := Color("7fc257")
+const SKYLINE := Color("8fb4f5")
 const CREAM := Color("fff6e0")
 const YELLOW := Color("ffd23f")
 const PINK := Color("ff4f8b")
@@ -28,18 +32,22 @@ const INK := Color("33284f")
 const WHITE := Color("ffffff")
 const GLOW := Color("3dfff0")
 
-static var _flat: StandardMaterial3D
+## How shiny each material of the Blender models is. The rest is matt.
+const SHINE := { "Paint": 0.32, "Trim": 0.2, "Suit": 0.12, "Glass": 0.9, "Window": 0.8, "Rim": 0.5, "Metal": 0.5, "Lamp": 0.6, "TailLamp": 0.6,
+	"Gold": 0.6, "Yellow": 0.35, "Purple": 0.45, "Blue": 0.4, "Red": 0.35, "Oil": 0.5, "OilShine": 0.6, "Dark": 0.2, "Tyre": 0.08, "Band": 0.2, "Navy": 0.2 }
+
+static var _flat: ShaderMaterial
 static var _bright: StandardMaterial3D
 static var _pad: StandardMaterial3D
 static var _shadow: StandardMaterial3D
 
 
-## Lit, matte, flat-shaded (normals come from LowPoly). Used by nearly everything.
-static func flat() -> StandardMaterial3D:
+## Lit and flat-shaded (normals come from LowPoly). Used by nearly everything.
+## See toon.gdshader.
+static func flat() -> ShaderMaterial:
 	if _flat == null:
-		_flat = _vertex_painted()
-		_flat.roughness = 0.85
-		_flat.metallic_specular = 0.2
+		_flat = ShaderMaterial.new()
+		_flat.shader = preload("res://art/toon.gdshader")
 	return _flat
 
 
@@ -48,6 +56,11 @@ static func ghost() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://art/see_through.gdshader")
 	return m
+
+
+## A colour that shines: 0 = matt, 1 = glass.
+static func shiny(color: Color, shine: float) -> Color:
+	return Color(color, 1.0 - shine)
 
 
 ## Unlit version for stars, flames and sparkles.
@@ -142,8 +155,8 @@ const BLENDER := {
 	"Teal": Color("35c9bd"),
 	"Dough": Color("dda15a"),
 	"Night": Color("343850"),
-	"Leaf": Color("3f9a4e"),
-	"LeafLight": Color("55b85c"),
+	"Leaf": Color("35ab52"),
+	"LeafLight": Color("5fd05a"),
 }
 
 static var _solids := {}

@@ -47,8 +47,8 @@ static func running(r: RacerState) -> Dictionary:
 	return out
 
 
-## Runs for a while. In Escape these start by themselves; the others wait in
-## your slot for the police.
+## Runs for a while. In Escape the others wait in their own slot, for
+## the police.
 static func is_timed(kind: int) -> bool:
 	return TIMES.has(kind)
 

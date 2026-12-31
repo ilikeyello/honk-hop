@@ -457,7 +457,8 @@ func _run_swipes(r: RacerState) -> void:
 	for swipe: Array in r.swipes.duplicate():
 		if time > swipe[1]:
 			r.swipes.erase(swipe)
-		elif one_life and swipe[0] == Command.USE: # Even while you spin: that's when you need it.
+		elif one_life and swipe[0] == Command.USE and r.saved >= 0 and (chase > 0.0 or r.item < 0):
+			# The police first. Even while you spin: that's when you need it.
 			_use_on_police(r)
 			r.swipes.erase(swipe)
 		elif not r.is_stunned() and _do_swipe(r, swipe[0]):
@@ -979,13 +980,14 @@ func give_item(id: int, kind := -1) -> void:
 		kind = Tuning.pick("only_item")
 	if kind < 0:
 		var pool := r.perks.pool
-		if one_life and r.item >= 0: # Your slot is full: something that starts right away.
-			pool = pool.filter(Items.is_timed)
+		if one_life: # Only what still fits: one for you, one for the police.
+			pool = pool.filter(func(k: int) -> bool: return (r.item if Items.is_timed(k) else r.saved) < 0)
+			if pool.is_empty():
+				return
 		kind = Items.roll(r.place, racers.size(), ranking()[0].track_distance - r.track_distance, _rng, pool)
 	happened.emit(&"item", id, kind)
-	if one_life and Items.is_timed(kind):
-		happened.emit(&"use", id, kind)
-		_start_item(r, kind)
+	if one_life and not Items.is_timed(kind):
+		r.saved = kind
 	else:
 		r.item = kind
 
@@ -1006,15 +1008,13 @@ func _use_item(r: RacerState) -> void:
 			attack(r.id, target, kind)
 
 
-## Escape: whatever is in your slot hits the police car, and it drops back.
+## Escape: what you saved hits the police car, and it drops back.
 func _use_on_police(r: RacerState) -> void:
-	if r.item < 0:
-		return
 	if chase <= 0.0:
-		happened.emit(&"no_target", r.id, r.item) # Nobody there. Keep it!
+		happened.emit(&"no_target", r.id, r.saved) # Nobody there. Keep it!
 		return
-	var kind := r.item
-	r.item = -1
+	var kind := r.saved
+	r.saved = -1
 	chase = 0.0
 	happened.emit(&"use", r.id, kind)
 	happened.emit(&"cops_hit", r.id, kind)
