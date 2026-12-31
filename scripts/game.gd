@@ -649,7 +649,7 @@ func _process(dt: float) -> void:
 func _watch_the_rest(dt: float) -> bool:
 	var friends: Array[String] = []
 	var in_already := 0
-	var next: RacerState
+	var next: RacerState = null
 	for r in sim.ranking():
 		var friend := _online != null and _online.is_driving(r.id)
 		if friend:
