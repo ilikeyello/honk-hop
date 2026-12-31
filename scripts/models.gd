@@ -130,5 +130,6 @@ static func _bake(parts: Array, colors: Dictionary) -> ArrayMesh:
 		built[Mesh.ARRAY_NORMAL] = normals
 		built[Mesh.ARRAY_COLOR] = paint
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built)
-		out.surface_set_material(out.get_surface_count() - 1, Palette.bright() if glowing else Palette.flat())
+		var skin: Material = Palette.bright() if glowing else (Palette.flat() as Material)
+		out.surface_set_material(out.get_surface_count() - 1, skin)
 	return out
