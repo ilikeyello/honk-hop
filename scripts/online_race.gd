@@ -14,6 +14,7 @@ signal took_over(id: int) ## This racer's owner left: it needs a bot now.
 
 const EVERY := 3 ## Physics ticks between updates.
 const MOST_LATE := 0.35
+const SILENT := 600 ## Ticks (10 seconds) without news: we stop waiting for them.
 ## Events where `other` is a racer too.
 const BOTH_RACERS: Array[StringName] = [&"attack_hit", &"attack_missed", &"dodged", &"shove", &"bounce", &"bump", &"head_hop", &"head_bonk", &"rammed", &"punched", &"hop"]
 ## The rest that others get to see and hear.
@@ -35,6 +36,7 @@ var _me := 0 ## My world number.
 var _owners: Array[int] = [] ## World number -> seat.
 var _hearing := false
 var _tick := 0
+var _heard := {} ## Seat -> tick of the last news.
 var _skew := {} ## Seat -> smallest clock difference seen.
 
 
@@ -119,6 +121,11 @@ func needs_me() -> bool:
 	return _party.mode == Party.Mode.HOST and _party.waits_for() != null
 
 
+## A friend who's still driving. Not if we haven't heard from them for a while.
+func is_driving(id: int) -> bool:
+	return names[id] != "" and _sim.racers[id].finish_time < 0.0 and _tick - _heard.get(_owners[world(id)], 0) < SILENT
+
+
 # --- Sending ------------------------------------------------------------------------
 
 ## After every step of the race.
@@ -173,6 +180,7 @@ func _is_racer(number: Variant) -> bool:
 
 
 func _hear_places(from: int, then: float, list: Array) -> void:
+	_heard[from] = _tick
 	# How old is this? The quickest message we've had shows how our clocks differ.
 	var gap := _sim.time - then
 	_skew[from] = minf(_skew.get(from, gap) + 0.001, gap)

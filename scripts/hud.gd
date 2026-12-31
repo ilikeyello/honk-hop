@@ -11,6 +11,7 @@ signal challenges_pressed
 signal leave_pressed ## Leaving in the middle of an online race.
 signal pause_pressed
 
+var standings: Standings ## You finished, the others are still racing.
 var continue_card: ContinueCard ## Escape: pay to keep going.
 
 var _root: Control
@@ -99,6 +100,10 @@ func _ready() -> void:
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_hint)
 	_build_card()
+	standings = Standings.new()
+	standings.set_anchors_preset(Control.PRESET_FULL_RECT)
+	standings.leave_pressed.connect(leave_pressed.emit)
+	_root.add_child(standings)
 	continue_card = ContinueCard.new()
 	continue_card.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(continue_card)
@@ -111,6 +116,7 @@ func reset(just_fun := false, run_best := -1) -> void:
 	_run_best = run_best
 	police.strength = 0.0
 	continue_card.close()
+	standings.close()
 	_coins_icon.texture = UiKit.icon_of("wrench" if run_best >= 0 else "coin")
 	_card_money.texture = _coins_icon.texture
 	_best_row.visible = run_best > 0
@@ -239,6 +245,7 @@ func show_finish(place: int, seconds: float, coins: int, old_xp: int, just_fun :
 	_card_place.text = str(place)
 	_card_time.text = "%.1f" % seconds
 	_card_coins.text = "+%d" % coins
+	standings.close()
 	_card.visible = true
 	_card_coins.get_parent().visible = not just_fun
 	_card_level.visible = not just_fun

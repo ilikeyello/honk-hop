@@ -23,19 +23,16 @@ const SLIDERS := {
 	"obstacles": ["Obstacle amount *", 1.0, 0.0, 2.0, 0.1],
 	"traffic_speed": ["Traffic speed", 8.0, 2.0, 16.0, 0.5],
 	"dodge_window": ["Time to dodge an attack", 0.4, 0.15, 1.0, 0.05],
-	"camera_height": ["Camera height", 5.4, 2.0, 12.0, 0.2],
-	"camera_back": ["Camera distance", 7.9, 4.0, 16.0, 0.2],
-	"camera_fov": ["Camera zoom out", 54.0, 35.0, 85.0, 1.0],
+	"cam_up": ["Camera height", 5.6, 1.5, 12.0, 0.1],
+	"cam_back": ["Camera distance", 6.2, 3.0, 16.0, 0.1],
+	"cam_zoom": ["Camera zoom out", 48.0, 30.0, 85.0, 1.0],
+	"cam_side": ["Camera follows your lane", 0.85, 0.0, 1.0, 0.05],
 	"run_start": ["ESCAPE: start speed", 1.0, 0.6, 2.0, 0.05],
 	"run_top": ["ESCAPE: top speed", 1.7, 1.0, 3.0, 0.05],
 	"run_time": ["ESCAPE: seconds to get fast", 110, 20, 400, 10],
 	"run_chase": ["ESCAPE: seconds the cops stay close", 10, 3, 60, 1],
 	"run_ramp": ["ESCAPE: metres to get hard", 2500, 500, 10000, 250],
 	"run_price": ["ESCAPE: wrenches to keep going", 50, 0, 500, 10],
-	"escape_up": ["ESCAPE: camera height", 6.0, 1.5, 12.0, 0.1],
-	"escape_back": ["ESCAPE: camera distance", 6.4, 3.0, 14.0, 0.1],
-	"run_fov": ["ESCAPE: camera zoom out", 58.0, 35.0, 85.0, 1.0],
-	"run_side": ["ESCAPE: camera follows lane", 0.8, 0.0, 1.0, 0.05],
 }
 
 ## key: [label, default]
@@ -55,8 +52,8 @@ const SWITCHES := {
 const PICKS := { "only_obstacle": -1, "only_item": -1 }
 
 ## These are only about you. Everything else has to be the same for a whole party.
-const PERSONAL: Array[String] = ["no_crash", "autopilot", "demo_friends", "free_coins", "show_stats", "game_speed", "camera_height", "camera_back", "camera_fov",
-	"run_start", "run_top", "run_time", "run_chase", "run_ramp", "run_price", "escape_up", "escape_back", "run_fov", "run_side"]
+const PERSONAL: Array[String] = ["no_crash", "autopilot", "demo_friends", "free_coins", "show_stats", "game_speed", "cam_up", "cam_back", "cam_zoom", "cam_side",
+	"run_start", "run_top", "run_time", "run_chase", "run_ramp", "run_price"]
 
 ## Rules of a private game. They win from the values below while it lasts.
 static var rules := {}

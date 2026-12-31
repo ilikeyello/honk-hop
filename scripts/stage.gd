@@ -196,7 +196,7 @@ func film_home(camera: ChaseCamera, garage: bool, clock: float, dt: float) -> vo
 	_low = lerpf(_low, 1.0 if garage else 0.0, 1.0 - exp(-7.0 * dt))
 	var turn := sin(clock * 0.35) * 0.16
 	var middle := GARAGE + Vector3(lerpf(0.0, 0.05, _low), lerpf(0.6, -1.95, _low), 0.3)
-	var away := lerpf(9.1, 9.4, _low)
+	var away := lerpf(8.5, 8.6, _low)
 	camera.film(global_transform * (GARAGE + Vector3(sin(turn) * away, lerpf(2.0, 2.1, _low), cos(turn) * away)), global_transform * middle, 40.0)
 
 

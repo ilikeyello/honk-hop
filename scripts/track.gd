@@ -4,6 +4,9 @@ extends Path3D
 ## An Escape run uses one lap of road that joins up with itself. Once a lap
 ## everything quietly jumps back (keep_up), so it never ends and never loads.
 
+## Small things that should fill their lane a bit more.
+const BIGGER := { _K.CONES: Vector3.ONE * 1.2, _K.BOXES: Vector3.ONE * 1.22, _K.BARREL: Vector3.ONE * 1.4, _K.BOLLARDS: Vector3(1.12, 1.0, 1.12),
+	_K.CAR: Vector3(1.17, 1.0, 1.05) }
 const LANE_WIDTH := TrackFeature.LANE_WIDTH
 const ROAD_HALF := LANE_WIDTH * 1.5
 const CURB_WIDTH := 0.4
@@ -477,6 +480,7 @@ func add_feature(f: TrackFeature) -> void:
 			model = Models.make("bus", { "Paint": BUS_PAINTS[f.id % BUS_PAINTS.size()], "Trim": Palette.CREAM })
 		else:
 			model = Models.make(MODEL_NAMES[f.kind])
+		model.scale = BIGGER.get(f.kind, Vector3.ONE)
 		root.add_child(model)
 		for part: String in ["Arm", "Jack"]:
 			if model.has_node(part):

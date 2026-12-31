@@ -6,7 +6,8 @@ extends Node3D
 const NAMES: Array[String] = ["You", "Noodle", "Sir Honks", "Big Beans", "Pickles", "Waffles"]
 const MAX_RACERS := 6
 const KART := preload("res://scenes/kart.tscn")
-const PODIUM_AFTER := 2.4 ## Seconds between crossing the line and the podium.
+const CHEER_TIME := 2.2  ## Seconds of cheering after you cross the line. Then you watch the others.
+const WATCH_BOTS := 12.0 ## Longest wait when only bots are still driving.
 
 var sim := RaceSim.new()
 
@@ -36,6 +37,9 @@ var _iris: Iris
 var _party_in := 0.0
 var _count_shown := 4
 var _since_finish := 0.0
+var _watching := -1 # You finished: the racer you're looking at now.
+var _watched := 0.0 # Seconds since everybody who matters was in.
+var _stay := 0.0 # Keep looking at them for this long.
 var _endless := false # Escape: alone, until you crash.
 var _maker: CourseLayout.Maker # Makes the road ahead in an Escape run.
 var _record := false # Already further than ever before.
@@ -91,6 +95,9 @@ func _ready() -> void:
 			_hud.ask_leave()
 		else:
 			_debug.open(true))
+	_hud.standings.skip_pressed.connect(func() -> void: _iris.wipe_soon(func() -> void:
+		if not in_menu and not on_podium:
+			show_podium()))
 	_hud.leave_pressed.connect(func() -> void:
 		_menu.friends.leave()
 		_iris.wipe(open_menu))
@@ -394,6 +401,8 @@ func _new_race() -> void:
 	_crashed = false
 	_earned = 0
 	_since_finish = 0.0
+	_watching = -1
+	_watched = 0.0
 	_hud.reset(is_private(), SaveData.best_run if _endless else -1)
 
 
@@ -598,8 +607,8 @@ func _process(dt: float) -> void:
 		_blink -= dt
 		_karts[0].visible = _blink <= 0.0 or fmod(_blink, 0.24) < 0.15
 	_track.animate(sim.time)
-	if _camera.close and sim.racers[0].finish_time < 0.0:
-		_track.clear_view(sim.racers[0].track_distance, _camera.sideways(), Tuning.num("escape_back") + _camera.police * 4.6)
+	if sim.racers[0].finish_time < 0.0:
+		_track.clear_view(sim.racers[0].track_distance, _camera.sideways(), Tuning.num("cam_back") + _camera.police * 4.6)
 
 	if _endless:
 		var me_at := lerpf(sim.racers[0].prev_distance, sim.racers[0].track_distance, t)
@@ -617,11 +626,12 @@ func _process(dt: float) -> void:
 			_track.clear_shot(_camera.global_position, _karts[0].global_position + Vector3.UP)
 			if _since_finish > CARD_AFTER and not _run_shown:
 				_offer_more()
-		elif _since_finish > PODIUM_AFTER:
+		elif _since_finish > CHEER_TIME and _watch_the_rest(dt):
 			_iris.wipe(show_podium)
 	var intro := 1.0 if sim.running else 1.0 - clampf((sim.countdown - 0.3) / (RaceSim.COUNT_STEP * 3.0), 0.0, 1.0)
-	_camera.follow(_track, lerpf(me.prev_distance, me.track_distance, t), _karts[0].lane_visual,
-			lerpf(me.prev_height, me.height, t), me.boost_time > 0.0 or me.rocket_time > 0.0, intro, _since_finish, dt)
+	var star := me if _watching < 0 else sim.racers[_watching]
+	_camera.follow(_track, lerpf(star.prev_distance, star.track_distance, t), _karts[star.id].lane_visual,
+			lerpf(star.prev_height, star.height, t), star.boost_time > 0.0 or star.rocket_time > 0.0, intro, _since_finish if _watching < 0 else 0.0, dt)
 	_coins.update(me, _clock, dt)
 	_aim(me)
 	_warn(dt)
@@ -631,6 +641,48 @@ func _process(dt: float) -> void:
 		spots.append(sim.progress(r))
 	_hud.update_race(me, spots, _colors, _earned)
 	_hud.show_stats(_stats_text(me) if Tuning.on("show_stats") else "")
+
+
+## You're in, but the race isn't over. Shows who's still driving, with the live
+## order on top. Returns true when the places are final: all friends are in, and
+## so is the whole podium.
+func _watch_the_rest(dt: float) -> bool:
+	var friends: Array[String] = []
+	var in_already := 0
+	var next: RacerState
+	for r in sim.ranking():
+		var friend := _online != null and _online.is_driving(r.id)
+		if friend:
+			friends.append(_online.names[r.id])
+		if r.finish_time >= 0.0:
+			in_already += 1
+		elif next == null or friend and friends.size() == 1: # Rather a friend than a bot.
+			next = r
+	if friends.is_empty():
+		_watched += dt
+	var over := next == null or friends.is_empty() and (in_already >= mini(3, sim.racers.size()) or _watched > WATCH_BOTS)
+	if over and _watching < 0:
+		return true # Nothing to see.
+	if _watching < 0:
+		var names: Array[String] = []
+		var icons: Array[Texture2D] = []
+		for r in sim.racers:
+			var who: String = _online.names[r.id] if _online else ""
+			names.append("You" if r.id == 0 else who if who != "" else Catalog.find(_looks[r.id].driver).name)
+			icons.append(UiKit.icon_of(_looks[r.id].driver))
+		_hud.standings.open(names, icons, not friends.is_empty())
+	# Look at the next one until they're in, and a moment longer.
+	var star: RacerState = sim.racers[_watching] if _watching >= 0 else null
+	if star and star.finish_time >= 0.0:
+		_stay -= dt
+	if over and (star == null or star.finish_time < 0.0 or _stay <= 0.0):
+		return true
+	if next and (star == null or star.finish_time >= 0.0 and _stay <= 0.0):
+		_watching = next.id
+		_stay = 0.9
+		_camera.cut_to(_karts[next.id].lane_visual, next.height)
+	_hud.standings.update(sim.ranking(), sim.length, friends, dt)
+	return false
 
 
 func _stats_text(me: RacerState) -> String:
